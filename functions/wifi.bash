@@ -118,23 +118,15 @@ configure_wifi() {
 ##    setup_hotspot(String option)
 ##
 setup_hotspot() {
-  local debfileurl=https://davesteele.github.io/comitup/deb
-  local debfile=davesteele-comitup-apt-source
-  local debfilelatest=latest.deb
-  local debfilestatic=1.2_all.deb
-
-
   if [[ $1 == "install" ]]; then
     # manage networking through network manager
     echo -n "$(timestamp) [openHABian] Installing Comitup hotspot... "
     DEBIAN_FRONTEND=noninteractive apt install --yes network-manager &> /dev/null
     systemctl enable --now NetworkManager
 
-    if cond_redirect wget -nv "${debfileurl}/${debfile}_${debfilelatest}" -O ${debfile}_${debfilelatest} || wget -nv "${debfileurl}/${debfile}_${debfilestatic}" -O ${debfile}_${debfilelatest}; then
-      cond_redirect dpkg -i --force-all "${debfile}_${debfilelatest}"
+    if comitup_apt_source; then
       cond_redirect apt-get --quiet update
     fi
-    rm -f "${debfile}*.deb"
 
     if ! cp "${BASEDIR:-/opt/openhabian}"/includes/comitup.conf /etc/comitup.conf; then echo "FAILED (comitup config)"; return 1; fi
     # shellcheck disable=SC2154

@@ -159,6 +159,7 @@ openhabian_update_check() {
   if ! check_keys openhab; then
     add_keys "https://openhab.jfrog.io/artifactory/api/gpg/key/public" openhab
   fi
+  comitup_apt_source_update
 }
 
 ## Updates the current openhabian repository to the most current version of the

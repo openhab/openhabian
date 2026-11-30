@@ -87,6 +87,43 @@ check_keys() {
   return 0
 }
 
+## Install the apt source package of the comitup repository, which holds the
+## repository definition and its signing key.
+## The "latest" download is only an HTML redirect to the current .deb file, so
+## read the file name from it and fall back to a known version if that fails.
+##
+##    comitup_apt_source()
+##
+comitup_apt_source() {
+  local baseURL="https://davesteele.github.io/comitup"
+  local debFile
+  local tempDeb
+
+  debFile="$(curl -fsSL "${baseURL}/latest/davesteele-comitup-apt-source_latest.html" | grep -oE 'davesteele-comitup-apt-source_[0-9.]+_all\.deb' | head -1)"
+  if [[ -z $debFile ]]; then debFile="davesteele-comitup-apt-source_1.3_all.deb"; fi
+  if ! tempDeb="$(mktemp --suffix=.deb)"; then return 1; fi
+  if ! cond_redirect wget -nv "${baseURL}/deb/${debFile}" -O "$tempDeb"; then rm -f "$tempDeb"; return 1; fi
+  if ! cond_redirect dpkg -i --force-confnew "$tempDeb"; then rm -f "$tempDeb"; return 1; fi
+  rm -f "$tempDeb"
+}
+
+## Update the comitup apt source package if an outdated version is installed.
+## The keyring of version 1.2 and older only holds signing keys that expired in
+## February 2026, so 'apt-get update' fails for the comitup repository and apt
+## can never upgrade the package by itself.
+##
+##    comitup_apt_source_update()
+##
+comitup_apt_source_update() {
+  local version
+
+  version="$(dpkg-query -W -f='${db:Status-Status} ${Version}' davesteele-comitup-apt-source 2> /dev/null)"
+  if [[ ${version%% *} != "installed" ]] || dpkg --compare-versions "${version#* }" ge "1.3"; then return 0; fi
+
+  echo -n "$(timestamp) [openHABian] Updating comitup repository signing key... "
+  if comitup_apt_source && cond_redirect apt-get --quiet update; then echo "OK"; else echo "FAILED"; return 1; fi
+}
+
 ## Update given git repo and switch to specfied branch / tag
 ##
 ##    update_git_repo(String path, String branch)
