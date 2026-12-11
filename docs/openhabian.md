@@ -460,7 +460,8 @@ apttimeout="60"
 
 #### `java_opt`
 
-Java version to install, valid options are: 17, 21, Temurin17, Temurin21, 11 (legacy)
+Java version to install, valid options are: 17, 21, 25, Temurin17, Temurin21, 11 (legacy)
+Java 21 is recommended for openHAB 5. openHAB 5.3 and newer can also run on Java 25.
 
 ::: details Example
 ```

@@ -223,6 +223,7 @@ show_main_menu() {
     "44 | Nginx Proxy"                    "Setup reverse and forward web proxy" \
     "45 | OpenJDK 17"                     "Setup OpenJDK 17 as Java provider (default for OH v4 and older)" \
     "   | OpenJDK 21"                     "Setup OpenJDK 21 as Java provider (default)" \
+    "   | OpenJDK 25"                     "Setup OpenJDK 25 as Java provider (optional for OH v5.3 and newer)" \
     "   | Temurin 17"                     "Setup Temurin 17 as Java provider (fallback for OH v4 and older)" \
     "   | Temurin 21"                     "Setup Temurin 21 as Java provider (fallback for OH v5)" \
     "   | OpenJDK 11"                     "Setup OpenJDK 11 as Java provider (legacy)" \
@@ -245,6 +246,7 @@ show_main_menu() {
       44\ *) nginx_setup;;
       *OpenJDK\ 17) update_config_java "17" && java_install "17";;
       *OpenJDK\ 21) update_config_java "21" && java_install "21";;
+      *OpenJDK\ 25) update_config_java "25" && java_install "25";;
       *Temurin\ 17) update_config_java "Temurin17" && java_install "Temurin17";;
       *Temurin\ 21) update_config_java "Temurin21" && java_install "Temurin21";;
       *OpenJDK\ 11) update_config_java "11" && java_install "11";;
