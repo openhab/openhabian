@@ -226,7 +226,6 @@ show_main_menu() {
     "   | OpenJDK 25"                     "Setup OpenJDK 25 as Java provider (optional for OH v5.3 and newer)" \
     "   | OpenJDK 17"                     "Setup OpenJDK 17 as Java provider (default for OH v4 and older)" \
     "   | Temurin 17"                     "Setup Temurin 17 as Java provider (fallback for OH v4 and older)" \
-    "   | OpenJDK 11"                     "Setup OpenJDK 11 as Java provider (legacy)" \
     "46 | Install openhab-js"             "JS Scripting: Upgrade to latest version of JavaScript library (advanced)" \
     "   | Uninstall openhab-js"           "JS Scripting: Switch back to included version of JavaScript library" \
     "47 | Install openhab_rules_tools"    "JS Scripting: Manually install openhab_rules_tools (auto-installed)" \
@@ -249,7 +248,6 @@ show_main_menu() {
       *OpenJDK\ 25) update_config_java "25" && java_install "25";;
       *OpenJDK\ 17) update_config_java "17" && java_install "17";;
       *Temurin\ 17) update_config_java "Temurin17" && java_install "Temurin17";;
-      *OpenJDK\ 11) update_config_java "11" && java_install "11";;
       46\ *) jsscripting_npm_install "openhab";;
       *Uninstall\ openhab-js) jsscripting_npm_install "openhab" "uninstall";;
       47\ *) jsscripting_npm_install "openhab_rules_tools";;

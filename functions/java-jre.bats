@@ -8,6 +8,12 @@ java_major_version() {
   java -version 2>&1 | head -1 | awk -F'"' '{ print $2 }' | cut -d'.' -f1
 }
 
+@test "unit-java_install_unsupported" {
+  run java_install "11" 3>&-
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"not supported"* ]]
+}
+
 @test "installation-java_install_openjdk17" {
   echo -e "# ${COL_CYAN}$(timestamp) [openHABian] OpenJDK 17 Java is being (test-)installed...${COL_DEF}" >&3
   run java_install "17" 3>&-

@@ -2,13 +2,18 @@
 
 ## Install Java version from dpkg repositories dynamically.
 ## This function is a wrapper for the OpenJDK and Adoptium Eclipse Temurin JDK install functions.
-## Valid arguments: "17", "21", "25", "Temurin17", "Temurin21", 11 (legacy)
+## Valid arguments: "17", "21", "25", "Temurin17", "Temurin21"
 ## On trixie, "17" installs Temurin 17 as there is no OpenJDK 17 package.
 ##
 ## java_install(String version)
 ##
 java_install() {
   local rc=0
+
+  case "$1" in
+    17|21|25|Temurin17|Temurin21) ;;
+    *) echo "$(timestamp) [openHABian] Java version '${1}' is not supported, valid options are: 17, 21, 25, Temurin17, Temurin21. FAILED"; return 1;;
+  esac
 
   if openhab_is_running; then
     cond_redirect systemctl stop openhab.service
