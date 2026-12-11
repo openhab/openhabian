@@ -1,3 +1,11 @@
+## Java 25 available ## December 11, 2026
+openHAB 5.3 still recommends Java 21 but can also run on Java 25.
+You can now install OpenJDK 25 from menu option 45 or by setting
+java_opt=25 in /etc/openhabian.conf. This is optional and not needed
+for openHAB itself, but it helps if you also run other Java based tools
+that require Java 25 such as signal-cli.
+Java 21 remains the default.
+
 ## Recommended Java providers ## March 9, 2025
 As we approach the release of openHAB 5 in the summer, we have added
 support for Java 21, which will be a prerequisite for openHAB 5. With that
