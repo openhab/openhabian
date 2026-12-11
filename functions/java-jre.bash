@@ -3,6 +3,7 @@
 ## Install Java version from dpkg repositories dynamically.
 ## This function is a wrapper for the OpenJDK and Adoptium Eclipse Temurin JDK install functions.
 ## Valid arguments: "17", "21", "25", "Temurin17", "Temurin21", 11 (legacy)
+## On trixie, "17" installs Temurin 17 as there is no OpenJDK 17 package.
 ##
 ## java_install(String version)
 ##
@@ -19,6 +20,10 @@ java_install() {
   fi
   if [[ $1 == Temurin* ]]; then
     adoptium_install_apt "${1/Temurin/}" || rc=1
+  elif [[ $1 == "17" ]] && is_trixie; then
+    # Debian trixie does not ship OpenJDK 17, use Temurin 17 instead
+    echo "$(timestamp) [openHABian] OpenJDK 17 is not available on trixie, installing Temurin 17 instead."
+    adoptium_install_apt "17" || rc=1
   else
     openjdk_install_apt "$1" || rc=1
   fi
