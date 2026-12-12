@@ -10,6 +10,11 @@ for openHAB itself, but it helps if you also run other Java based tools
 that require Java 25 such as signal-cli.
 Java 21 remains the default.
 
+Java 11 can no longer be installed. Debian bookworm and trixie do not
+provide OpenJDK 11 any more, so the option was removed from menu 45 and
+java_opt=11 is no longer accepted. Your Java installation is not
+changed by this. If you still run Java 11, switch to Java 21 in menu 45.
+
 ## 64 bit OS support only ## Aug 1, 2025
 
 With openHAB 5, we are sorry but we have to drop support for 32 bit systems.
