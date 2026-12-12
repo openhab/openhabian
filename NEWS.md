@@ -2,6 +2,19 @@ Hit tab to unselect buttons and scroll through the text using UP/DOWN or
 PGUP/PGDN. All announcements are stored in `/opt/openhabian/docs/CHANGELOG.md`
 for you to lookup.
 
+## Java 25 available ## December 11, 2026
+openHAB 5.3 still recommends Java 21 but can also run on Java 25.
+You can now install OpenJDK 25 from menu option 45 or by setting
+java_opt=25 in /etc/openhabian.conf. This is optional and not needed
+for openHAB itself, but it helps if you also run other Java based tools
+that require Java 25 such as signal-cli.
+Java 21 remains the default.
+
+Java 11 can no longer be installed. Debian bookworm and trixie do not
+provide OpenJDK 11 any more, so the option was removed from menu 45 and
+java_opt=11 is no longer accepted. Your Java installation is not
+changed by this. If you still run Java 11, switch to Java 21 in menu 45.
+
 ## 64 bit OS support only ## Aug 1, 2025
 
 With openHAB 5, we are sorry but we have to drop support for 32 bit systems.
