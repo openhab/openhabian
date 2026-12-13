@@ -462,6 +462,8 @@ apttimeout="60"
 
 Java version to install, valid options are: 17, 21, 25, Temurin17, Temurin21
 Java 21 is recommended for openHAB 5. openHAB 5.3 and newer can also run on Java 25.
+Where your distribution has no OpenJDK package for the requested version, Eclipse Temurin is installed instead:
+on bookworm for 21 and 25, on trixie for 17.
 
 ::: details Example
 ```

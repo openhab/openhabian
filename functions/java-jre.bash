@@ -3,17 +3,43 @@
 ## Install Java version from dpkg repositories dynamically.
 ## This function is a wrapper for the OpenJDK and Adoptium Eclipse Temurin JDK install functions.
 ## Valid arguments: "17", "21", "25", "Temurin17", "Temurin21"
-## On trixie, "17" installs Temurin 17 as there is no OpenJDK 17 package.
+## Where the distribution has no suitable OpenJDK package, Temurin is installed
+## instead (see java_select_provider).
 ##
 ## java_install(String version)
 ##
 java_install() {
   local rc=0
+  local sidSource=""
+  local msg
 
   case "$1" in
     17|21|25|Temurin17|Temurin21) ;;
     *) echo "$(timestamp) [openHABian] Java version '${1}' is not supported, valid options are: 17, 21, 25, Temurin17, Temurin21. FAILED"; return 1;;
   esac
+
+  java_select_provider "$1"
+
+  # Older openHABian versions installed OpenJDK on bookworm from Debian unstable (sid).
+  # That can pull base packages such as libc6 from sid, so remove that package source.
+  if [[ -f /etc/apt/sources.list.d/java.list ]] && grep -qs "unstable" /etc/apt/sources.list.d/java.list; then
+    sidSource="yes"
+    rm -f /etc/apt/sources.list.d/java.list /etc/apt/preferences.d/limit-unstable
+  fi
+
+  if [[ -n $javaFallbackReason ]] || [[ -n $sidSource ]]; then
+    msg=""
+    if [[ -n $javaFallbackReason ]]; then
+      msg="${javaFallbackReason}\nopenHABian installs Eclipse Temurin ${javaVersion} from the Adoptium repository instead."
+    fi
+    if [[ -n $sidSource ]]; then
+      msg="${msg:+${msg}\n\n}An earlier openHABian version added Debian unstable (sid) as a package source to install Java. This may have upgraded system packages such as libc6 to unstable versions, which no longer get regular updates.\nopenHABian has removed that package source now. Packages already installed from unstable stay installed.\nWe recommend to reinstall with the current openHABian image and restore your configuration."
+    fi
+    echo -e "$(timestamp) [openHABian] ${msg//\\n/ }"
+    if [[ -n $INTERACTIVE ]]; then
+      whiptail --title "Java installation" --msgbox "$msg" 16 80
+    fi
+  fi
 
   if openhab_is_running; then
     cond_redirect systemctl stop openhab.service
@@ -23,20 +49,41 @@ java_install() {
     java_alternatives_reset
     rm -rf /opt/jdk
   fi
-  if [[ $1 == Temurin* ]]; then
-    adoptium_install_apt "${1/Temurin/}" || rc=1
-  elif [[ $1 == "17" ]] && is_trixie; then
-    # Debian trixie does not ship OpenJDK 17, use Temurin 17 instead
-    echo "$(timestamp) [openHABian] OpenJDK 17 is not available on trixie, installing Temurin 17 instead."
-    adoptium_install_apt "17" || rc=1
+  if [[ $javaProvider == "temurin" ]]; then
+    adoptium_install_apt "$javaVersion" || rc=1
   else
-    openjdk_install_apt "$1" || rc=1
+    openjdk_install_apt "$javaVersion" || rc=1
   fi
 
   if openhab_is_installed; then
     cond_redirect systemctl restart openhab.service
   fi
   return $rc
+}
+
+## Decide which JVM package provides the requested Java version.
+## Sets javaProvider ("openjdk" or "temurin"), javaVersion (major version) and
+## javaFallbackReason (empty unless Temurin replaces an unavailable OpenJDK).
+##  - trixie has no OpenJDK 17
+##  - bookworm has no OpenJDK 21 or 25; the Debian unstable packages need a newer
+##    libc6 and would pull base system packages from unstable
+##
+##    java_select_provider(String version)
+##
+java_select_provider() {
+  javaVersion="${1/Temurin/}"
+  javaFallbackReason=""
+  if [[ $1 == Temurin* ]]; then
+    javaProvider="temurin"
+  elif [[ $1 == "17" ]] && is_trixie; then
+    javaProvider="temurin"
+    javaFallbackReason="OpenJDK 17 is not available in Debian trixie."
+  elif [[ $1 == "21" || $1 == "25" ]] && is_bookworm; then
+    javaProvider="temurin"
+    javaFallbackReason="OpenJDK ${1} is not available in Debian bookworm."
+  else
+    javaProvider="openjdk"
+  fi
 }
 
 ## Make the given JVM the active "java" in update-alternatives.
@@ -56,6 +103,16 @@ java_alternatives_select() {
   cond_redirect update-alternatives --set java "$javaBin"
 }
 
+## Install packages without any interactive question: keep locally modified
+## config files (e.g. /etc/login.defs) instead of waiting for user input.
+##
+##    java_apt_install(String package...)
+##
+java_apt_install() {
+  DEBIAN_FRONTEND=noninteractive apt-get install --yes -o DPkg::Lock::Timeout="${APTTIMEOUT:-60}" \
+    -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" "$@"
+}
+
 ## Fetch Adoptium Eclipse Temurin JDK builds (AdoptOpenJDK) using APT repository.
 ##
 ##    adoptium_fetch_apt()
@@ -70,8 +127,8 @@ adoptium_fetch_apt() {
 
   echo -n "$(timestamp) [openHABian] Fetching Adoptium Eclipse Temurin JDK... "
   if ! cond_redirect add_keys "https://packages.adoptium.net/artifactory/api/gpg/key/public" "$keyName"; then echo "FAILED (add keys)"; return 1; fi
-  # no trixie pkg yet !
-  echo "deb [signed-by=/usr/share/keyrings/${keyName}.gpg] https://packages.adoptium.net/artifactory/deb ${osrelease:-trixie} main" > /etc/apt/sources.list.d/adoptium.list
+  local codename="${osrelease:-$(. /etc/os-release 2>/dev/null && echo "$VERSION_CODENAME")}"
+  echo "deb [signed-by=/usr/share/keyrings/${keyName}.gpg] https://packages.adoptium.net/artifactory/deb ${codename:-trixie} main" > /etc/apt/sources.list.d/adoptium.list
   if ! cond_redirect apt-get update; then echo "FAILED (update apt lists)"; return 1; fi
 
   if ! cond_redirect apt-get install --download-only --yes "adoptium-ca-certificates"; then echo "FAILED"; return 1; fi
@@ -80,7 +137,7 @@ adoptium_fetch_apt() {
   if [[ $1 == "21" ]] && [[ $(getconf LONG_BIT) == 32 ]]; then
     if ! cond_redirect wget -nv -O "${cachedir}/${cachefile}" "${URL}/${pkgfile}"; then echo "FAILED (download JVM pkg)"; rm -f "${cachedir}/${cachefile}"; return 1; fi
   else
-    if ! cond_redirect dpkg --configure -a; then echo "FAILED (dpkg)"; return 1; fi
+    if ! cond_redirect dpkg --configure -a --force-confold; then echo "FAILED (dpkg)"; return 1; fi
     if cond_redirect apt-get install --download-only --yes "temurin-${1:-21}-jre"; then echo "OK"; else echo "FAILED"; return 1; fi
   fi
 }
@@ -99,16 +156,16 @@ adoptium_install_apt() {
     if ! adoptium_fetch_apt "$1"; then return 1; fi
     echo -n "$(timestamp) [openHABian] Installing Adoptium Eclipse Temurin JDK... "
     cond_redirect java_alternatives_reset
-    if ! cond_redirect apt-get --yes install adoptium-ca-certificates; then echo "FAILED (install Java certificate)"; return 1; fi
-    if ! cond_redirect apt-get --yes install java-common libxi6 libxrender1 libxtst6 ; then echo "FAILED (install Java commons)"; return 1; fi
+    if ! cond_redirect java_apt_install adoptium-ca-certificates; then echo "FAILED (install Java certificate)"; return 1; fi
+    if ! cond_redirect java_apt_install java-common libxi6 libxrender1 libxtst6; then echo "FAILED (install Java commons)"; return 1; fi
     if [[ $(getconf LONG_BIT) == 32 ]]; then
-      if ! cond_redirect dpkg -i "${cachedir}/${cachefile}"; then echo "FAILED (install experimental JVM pkg)"; return 1; fi
+      if ! cond_redirect dpkg -i --force-confold "${cachedir}/${cachefile}"; then echo "FAILED (install experimental JVM pkg)"; return 1; fi
       if [[ -n "$INTERACTIVE" ]]; then
         whiptail --title "unsupported JVM was installed" --msgbox "${Java32bitMsg}" 9 80
       fi
     else
       # this will NOT work when cached pkg file is there but not indexed by apt
-      if cond_redirect apt-get install --yes -o DPkg::Lock::Timeout="$APTTIMEOUT" "temurin-${1}-jre"; then echo "OK"; else echo "FAILED"; return 1; fi
+      if cond_redirect java_apt_install "temurin-${1}-jre"; then echo "OK"; else echo "FAILED"; return 1; fi
     fi
   else
     echo -n "$(timestamp) [openHABian] Reconfiguring Adoptium Eclipse Temurin JDK... "
@@ -122,23 +179,10 @@ adoptium_install_apt() {
 ##    openjdk_fetch_apt()
 ##
 openjdk_fetch_apt() {
-  local keyName="debian-bookworm"
-
   echo -n "$(timestamp) [openHABian] Fetching OpenJDK ${1}... "
-  if is_bookworm && [[ $1 == "21" || $1 == "25" ]]; then
-    if ! cond_redirect add_keys "https://ftp-master.debian.org/keys/archive-key-12.asc" "$keyName"; then echo "FAILED (add keys)"; return 1; fi # Add keys for older systems that need them
-    echo "deb [signed-by=/usr/share/keyrings/${keyName}.gpg]  http://deb.debian.org/debian/ unstable main" > /etc/apt/sources.list.d/java.list
-    # Avoid release mixing: prevent RPi from using the Debian distro for normal Raspbian packages
-    echo -e "Package: *\\nPin: release a=unstable\\nPin-Priority: 90\\n" > /etc/apt/preferences.d/limit-unstable
-    if ! cond_redirect apt-get update; then echo "FAILED (update apt lists)"; return 1; fi
-
-    if ! cond_redirect dpkg --configure -a --force-confnew; then echo "FAILED (dpkg)"; return 1; fi
-    if cond_redirect apt-get install --download-only --yes -t unstable "openjdk-${1}-jre-headless"; then echo "OK"; else echo "FAILED (download)"; return 1; fi
-  else
-    if ! cond_redirect apt-get update; then echo "FAILED (update apt lists)"; return 1; fi
-    if ! cond_redirect dpkg --configure -a --force-confnew; then echo "FAILED (dpkg)"; return 1; fi
-    if cond_redirect apt-get install --download-only --yes "openjdk-${1}-jre-headless"; then echo "OK"; else echo "FAILED (download)"; return 1; fi
-  fi
+  if ! cond_redirect apt-get update; then echo "FAILED (update apt lists)"; return 1; fi
+  if ! cond_redirect dpkg --configure -a --force-confold; then echo "FAILED (dpkg)"; return 1; fi
+  if cond_redirect apt-get install --download-only --yes "openjdk-${1}-jre-headless"; then echo "OK"; else echo "FAILED (download)"; return 1; fi
 }
 
 ## Install OpenJDK using APT repository.
@@ -149,11 +193,7 @@ openjdk_install_apt() {
   if ! dpkg -s "openjdk-${1}-jre-headless" &> /dev/null; then # Check if already is installed
     if ! openjdk_fetch_apt "$1"; then return 1; fi
     echo -n "$(timestamp) [openHABian] Installing OpenJDK ${1}... "
-    if is_bookworm && [[ $1 == "21" || $1 == "25" ]]; then
-      if cond_redirect apt-get install --yes -o DPkg::Lock::Timeout="$APTTIMEOUT" -t unstable "openjdk-${1}-jre-headless"; then echo "OK"; else echo "FAILED"; return 1; fi
-    else
-      if cond_redirect apt-get install --yes -o DPkg::Lock::Timeout="$APTTIMEOUT" "openjdk-${1}-jre-headless"; then echo "OK"; else echo "FAILED"; return 1; fi
-    fi
+    if cond_redirect java_apt_install "openjdk-${1}-jre-headless"; then echo "OK"; else echo "FAILED"; return 1; fi
   else
     echo -n "$(timestamp) [openHABian] Reconfiguring OpenJDK ${1}... "
     if cond_redirect dpkg-reconfigure "openjdk-${1}-jre-headless"; then echo "OK"; else echo "FAILED"; return 1; fi
