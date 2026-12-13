@@ -29,6 +29,10 @@ java_install() {
     # Debian trixie does not ship OpenJDK 17, use Temurin 17 instead
     echo "$(timestamp) [openHABian] OpenJDK 17 is not available on trixie, installing Temurin 17 instead."
     adoptium_install_apt "17" || rc=1
+  elif [[ $1 == "25" ]] && is_bookworm; then
+    # Debian bookwork does not ship OpenJDK 25, use Temurin 25 instead
+    echo "$(timestamp) [openHABian] OpenJDK 25 is not available on trixie, installing Temurin 25 instead."
+    adoptium_install_apt "25" || rc=1
   else
     openjdk_install_apt "$1" || rc=1
   fi
