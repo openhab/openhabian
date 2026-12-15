@@ -14,6 +14,40 @@ java_major_version() {
   [[ "$output" == *"not supported"* ]]
 }
 
+# shellcheck disable=SC2034,SC2154
+@test "unit-java_select_provider_bookworm" {
+  osrelease="bookworm"
+  java_select_provider "21"
+  [ "$javaProvider" = "temurin" ]
+  [ "$javaVersion" = "21" ]
+  [ -n "$javaFallbackReason" ]
+  java_select_provider "25"
+  [ "$javaProvider" = "temurin" ]
+  [ "$javaVersion" = "25" ]
+  [ -n "$javaFallbackReason" ]
+  java_select_provider "Temurin17"
+  [ "$javaProvider" = "temurin" ]
+  [ "$javaVersion" = "17" ]
+  [ -z "$javaFallbackReason" ]
+}
+
+# shellcheck disable=SC2154
+@test "unit-java_select_provider_trixie" {
+  if ! is_trixie; then skip "not running on trixie"; fi
+  java_select_provider "17"
+  [ "$javaProvider" = "temurin" ]
+  [ "$javaVersion" = "17" ]
+  [ -n "$javaFallbackReason" ]
+  java_select_provider "21"
+  [ "$javaProvider" = "openjdk" ]
+  [ "$javaVersion" = "21" ]
+  [ -z "$javaFallbackReason" ]
+  java_select_provider "25"
+  [ "$javaProvider" = "openjdk" ]
+  [ "$javaVersion" = "25" ]
+  [ -z "$javaFallbackReason" ]
+}
+
 @test "installation-java_install_openjdk17" {
   echo -e "# ${COL_CYAN}$(timestamp) [openHABian] OpenJDK 17 Java is being (test-)installed...${COL_DEF}" >&3
   run java_install "17" 3>&-

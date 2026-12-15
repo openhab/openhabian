@@ -1,3 +1,14 @@
+## Java on bookworm now from Adoptium ## December 13, 2026
+On Debian/Raspberry Pi OS bookworm, openHABian installed OpenJDK 21 from
+Debian unstable (sid). Current unstable packages need a newer libc6, so
+that installation could hang or pull system packages from unstable.
+openHABian now installs Eclipse Temurin 21 or 25 from the Adoptium
+repository on bookworm instead, and removes the unstable package source
+when you install Java again from menu 45.
+Packages already installed from unstable stay installed. If that applies
+to you, we recommend reinstalling with the current openHABian image and
+restoring your configuration.
+
 ## Java 25 available ## December 11, 2026
 openHAB 5.3 still recommends Java 21 but can also run on Java 25.
 You can now install OpenJDK 25 from menu option 45 or by setting
