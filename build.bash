@@ -182,8 +182,10 @@ offline_install_modifications() {
     df -h "${mountFolder}/boot"
     umount "${mountFolder}/boot"
     umount "$mountFolder"
-    e2fsck -y -f "/dev/mapper/${loopPrefix}p2" &> /dev/null
-    zerofree "/dev/mapper/${loopPrefix}p2" &> /dev/null
+    echo_process "Checking root file system... "
+    e2fsck -y -f "/dev/mapper/${loopPrefix}p2"
+    echo_process "Zeroing free space of root file system... "
+    zerofree "/dev/mapper/${loopPrefix}p2"
     sleep 30
     kpartx -d "$imageFile"
   fi
@@ -270,6 +272,7 @@ if [[ $hwPlatform == "raspios32" ]] || [[ $hwPlatform == "raspios64" ]]; then
   if [ "$hwPlatform" == "raspios64" ]; then
     baseURL="https://downloads.raspberrypi.org/raspios_lite_arm64_latest"
     bits="64"
+    extraSize="1500"	# the 64 bit package cache filled a 1000 MB grown root up to 100%
   else
     baseURL="https://downloads.raspberrypi.org/raspios_lite_armhf_latest"
     bits="32"
