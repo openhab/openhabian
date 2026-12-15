@@ -137,6 +137,30 @@ umount_image_file_root() {
   fi
 }
 
+## Make sure the build host can run the image's binaries in systemd-nspawn.
+## Some arm64 hosts (e.g. some GitHub arm runners) cannot execute 32 bit ARM
+## code natively. On those, register qemu-arm-static via binfmt_misc. Debian
+## and Ubuntu do not register it on arm64 hosts by themselves.
+##
+##    ensure_image_exec(String mountFolder)
+##
+ensure_image_exec() {
+  local qemu="/usr/bin/qemu-arm-static"
+  local binfmt="/proc/sys/fs/binfmt_misc"
+
+  if chroot "$1" /usr/bin/true &> /dev/null; then return 0; fi
+
+  echo_process "Host cannot run the image's binaries natively, registering ${qemu} for 32 bit ARM... "
+  if ! [[ -x $qemu ]]; then echo "FAILED (${qemu} missing, install qemu-user-static)"; return 1; fi
+  if ! [[ -e ${binfmt}/register ]]; then mount -t binfmt_misc binfmt_misc "$binfmt"; fi
+  if ! [[ -e ${binfmt}/qemu-arm ]]; then
+    # the kernel decodes the \x escapes itself, they must be passed literally
+    # shellcheck disable=SC2028
+    echo ':qemu-arm:M::\x7fELF\x01\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x28\x00:\xff\xff\xff\xff\xff\xff\xff\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff:'"${qemu}"':F' > "${binfmt}/register"
+  fi
+  if chroot "$1" /usr/bin/true; then echo "OK"; else echo "FAILED"; return 1; fi
+}
+
 ## Make offline install modifications to code using systemd-nspawn
 ##
 ##    offline_install_modifications(String imageFile, String mountFolder)
@@ -151,6 +175,7 @@ offline_install_modifications() {
     loopPrefix="$(kpartx -asv "$imageFile" | grep -oE "loop([0-9]+)" | head -n 1)"
     mount -o rw -t ext4 "/dev/mapper/${loopPrefix}p2" "$mountFolder"
     mount -o rw -t vfat "/dev/mapper/${loopPrefix}p1" "${mountFolder}/boot"
+    ensure_image_exec "$mountFolder"
     systemd-nspawn --directory="$2" /opt/openhabian/build-image/offline-install-modifications.bash 
     sync
     df -h "$mountFolder"
