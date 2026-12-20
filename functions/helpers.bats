@@ -36,3 +36,53 @@ testAppearingHost() {
   [ "$status" -eq 0 ]
   [[ $output == '' ]]
 }
+
+@test "unit-homegear_key_update" {
+  local dir="$BATS_TEST_TMPDIR"
+  local list="${dir}/sources.list.d/homegear.list"
+  local key="${dir}/homegear-archive-keyring.gpg"
+  local url="https://apt.homegear.eu/debian/bookworm/homegear/stable/ bookworm main"
+  mkdir -p "${dir}/sources.list.d"
+  # no network access and no real key needed
+  curl() { echo "key"; }
+  gpg() { cat; }
+
+  # Homegear not in use
+  run homegear_key_update "$dir" "$dir"
+  [ "$status" -eq 0 ]
+  [ ! -e "$key" ]
+
+  # missing key
+  echo "deb [signed-by=${key}] ${url}" > "$list"
+  run homegear_key_update "$dir" "$dir"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$key")" = "key" ]
+  [ "$(stat -c %a "$key")" = "644" ]
+
+  # outdated key
+  echo "old" > "$key"
+  run homegear_key_update "$dir" "$dir"
+  [ "$(cat "$key")" = "key" ]
+
+  # source without signed-by, without and with other options
+  echo "deb ${url}" > "$list"
+  run homegear_key_update "$dir" "$dir"
+  [ "$(cat "$list")" = "deb [signed-by=${key}] ${url}" ]
+  echo "deb [arch=arm64] ${url}" > "$list"
+  run homegear_key_update "$dir" "$dir"
+  [ "$(cat "$list")" = "deb [signed-by=${key} arch=arm64] ${url}" ]
+
+  # user defined key is left alone
+  echo "deb [signed-by=${dir}/my.gpg] ${url}" > "$list"
+  run homegear_key_update "$dir" "$dir"
+  [ "$status" -eq 0 ]
+  [ ! -e "${dir}/my.gpg" ]
+
+  # failed download keeps the existing key
+  echo "deb [signed-by=${key}] ${url}" > "$list"
+  echo "old" > "$key"
+  curl() { return 22; }
+  run homegear_key_update "$dir" "$dir"
+  [ "$status" -eq 1 ]
+  [ "$(cat "$key")" = "old" ]
+}

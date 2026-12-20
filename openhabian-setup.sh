@@ -136,6 +136,7 @@ if [[ -n "$UNATTENDED" ]]; then
   setup_mirror_SD "install"
   install_cleanup
 else
+  apt_sources_repair
   apt_update
   whiptail_check
   load_create_config

@@ -2,6 +2,14 @@ Hit tab to unselect buttons and scroll through the text using UP/DOWN or
 PGUP/PGDN. All announcements are stored in `/opt/openhabian/docs/CHANGELOG.md`
 for you to lookup.
 
+## Old package sources get repaired ## December 20, 2026
+When started, openHABian now removes the Debian unstable package source that
+older versions added to install Java on bookworm, and renews the signing key
+of the Homegear repository if it is missing or outdated. Both could make
+`apt-get update` fail with a NO_PUBKEY error.
+Java installed from unstable keeps working but no longer gets updates. Select
+Java 21 in menu 45 to change to Eclipse Temurin.
+
 ## Java on bookworm now from Adoptium ## December 13, 2026
 On Debian/Raspberry Pi OS bookworm, openHABian installed OpenJDK 21 from
 Debian unstable (sid). Current unstable packages need a newer libc6, so
