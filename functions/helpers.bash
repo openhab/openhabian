@@ -124,6 +124,66 @@ comitup_apt_source_update() {
   if comitup_apt_source && cond_redirect apt-get --quiet update; then echo "OK"; else echo "FAILED"; return 1; fi
 }
 
+## Install the current Homegear signing key if the Homegear repository is in use
+## and its key is missing, empty or differs from the one Homegear publishes.
+## An existing key is kept if the download fails. A missing 'signed-by' is added
+## to the package source, a user defined one is left alone.
+##
+##    homegear_key_update(String aptDir, String keyringDir)
+##
+homegear_key_update() {
+  local aptList="${1}/sources.list.d/homegear.list"
+  local keyringDir="$2"
+  local repoKey
+  local tempKey
+
+  if ! grep -qsE '^[[:space:]]*deb .*apt\.homegear\.eu' "$aptList"; then return 0; fi
+
+  repoKey="$(sed -nE '/^[[:space:]]*deb .*apt\.homegear\.eu/ s/.*signed-by=([^] ]+).*/\1/p' "$aptList" | head -1)"
+  if [[ -n $repoKey ]] && [[ $repoKey != "${keyringDir}"/homegear*.gpg ]]; then return 0; fi # not set up by openHABian
+
+  echo -n "$(timestamp) [openHABian] Checking Homegear repository signing key... "
+  if ! tempKey="$(mktemp)"; then echo "FAILED (temporary file)"; return 1; fi
+  if ! curl -fsSL --max-time 15 "https://apt.homegear.eu/Release.key" 2> /dev/null | gpg --dearmor > "$tempKey" 2> /dev/null || ! [[ -s $tempKey ]]; then
+    echo "FAILED (download key)"
+    rm -f "$tempKey"
+    return 1
+  fi
+
+  if [[ -n $repoKey ]] && cmp -s "$tempKey" "$repoKey"; then
+    chmod 644 "$repoKey" # apt reads the key as user _apt
+    rm -f "$tempKey"
+    echo "OK"
+    return 0
+  fi
+
+  if ! install -m 644 "$tempKey" "${repoKey:-${keyringDir}/homegear-archive-keyring.gpg}"; then echo "FAILED (install key)"; rm -f "$tempKey"; return 1; fi
+  rm -f "$tempKey"
+  if [[ -z $repoKey ]]; then
+    repoKey="${keyringDir}/homegear-archive-keyring.gpg"
+    if ! sed -i -E "/apt\.homegear\.eu/ { s|^([[:space:]]*deb) +\[|\1 [signed-by=${repoKey} |; t; s|^([[:space:]]*deb) +|\1 [signed-by=${repoKey}] | }" "$aptList"; then echo "FAILED (package source)"; return 1; fi
+  fi
+  echo "OK (updated)"
+}
+
+## Repair package sources set up by older openHABian versions that make
+## 'apt-get update' fail. Has to run before 'apt-get update'.
+##
+##    apt_sources_repair()
+##
+apt_sources_repair() {
+  local msg="An earlier openHABian version added Debian unstable (sid) as a package source to install Java. openHABian has removed that package source now.\n\nPackages already installed from unstable stay installed but no longer get updates. If Java was installed from there, select Java 21 in menu 45 to change to Eclipse Temurin."
+
+  if java_unstable_source_remove "/etc/apt"; then
+    echo -e "$(timestamp) [openHABian] ${msg//\\n/ }"
+    if [[ -n $INTERACTIVE ]] && command -v whiptail &> /dev/null; then
+      whiptail --title "Debian unstable package source removed" --msgbox "$msg" 14 80
+    fi
+  fi
+  homegear_key_update "/etc/apt" "/usr/share/keyrings"
+  return 0
+}
+
 ## Update given git repo and switch to specfied branch / tag
 ##
 ##    update_git_repo(String path, String branch)

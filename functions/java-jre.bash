@@ -20,12 +20,7 @@ java_install() {
 
   java_select_provider "$1"
 
-  # Older openHABian versions installed OpenJDK on bookworm from Debian unstable (sid).
-  # That can pull base packages such as libc6 from sid, so remove that package source.
-  if [[ -f /etc/apt/sources.list.d/java.list ]] && grep -qs "unstable" /etc/apt/sources.list.d/java.list; then
-    sidSource="yes"
-    rm -f /etc/apt/sources.list.d/java.list /etc/apt/preferences.d/limit-unstable
-  fi
+  if java_unstable_source_remove "/etc/apt"; then sidSource="yes"; fi
 
   if [[ -n $javaFallbackReason ]] || [[ -n $sidSource ]]; then
     msg=""
@@ -59,6 +54,20 @@ java_install() {
     cond_redirect systemctl restart openhab.service
   fi
   return $rc
+}
+
+## Remove the Debian unstable (sid) package source.
+## Older openHABian versions installed OpenJDK on bookworm from there. That can
+## pull base packages such as libc6 from sid.
+## Returns 0 if the source was removed, 1 if there was nothing to remove.
+##
+##    java_unstable_source_remove(String aptDir)
+##
+java_unstable_source_remove() {
+  local aptDir="$1"
+
+  if ! grep -qsE "^[[:space:]]*deb.*[[:space:]]unstable[[:space:]]" "${aptDir}/sources.list.d/java.list"; then return 1; fi
+  rm -f "${aptDir}/sources.list.d/java.list" "${aptDir}/preferences.d/limit-unstable"
 }
 
 ## Decide which JVM package provides the requested Java version.

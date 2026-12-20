@@ -91,3 +91,23 @@ java_major_version() {
   [ "$output" = "17" ]
   echo -e "# ${COL_GREEN}$(timestamp) [openHABian] Temurin 17 Java installation successful.${COL_DEF}" >&3
 }
+
+@test "unit-java_unstable_source_remove" {
+  mkdir -p "${BATS_TEST_TMPDIR}/sources.list.d" "${BATS_TEST_TMPDIR}/preferences.d"
+  local list="${BATS_TEST_TMPDIR}/sources.list.d/java.list"
+
+  run java_unstable_source_remove "$BATS_TEST_TMPDIR"
+  [ "$status" -eq 1 ]
+
+  echo "deb http://deb.debian.org/debian/ bookworm main" > "$list"
+  run java_unstable_source_remove "$BATS_TEST_TMPDIR"
+  [ "$status" -eq 1 ]
+  [ -f "$list" ]
+
+  echo "deb [signed-by=/usr/share/keyrings/debian-bookworm.gpg]  http://deb.debian.org/debian/ unstable main" > "$list"
+  touch "${BATS_TEST_TMPDIR}/preferences.d/limit-unstable"
+  run java_unstable_source_remove "$BATS_TEST_TMPDIR"
+  [ "$status" -eq 0 ]
+  [ ! -e "$list" ]
+  [ ! -e "${BATS_TEST_TMPDIR}/preferences.d/limit-unstable" ]
+}
