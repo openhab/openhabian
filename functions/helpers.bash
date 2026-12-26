@@ -632,6 +632,8 @@ select_blkdev() {
   fi
   declare -a array=()
   while read -r id foo{,} size foo{,,}; do
+    # never offer the device the running system is on (e.g. when booting from USB)
+    if blkdev_holds_system "/dev/${id}" > /dev/null; then continue; fi
     array+=("$id"     "$size" )
   done < <(lsblk -i | tr -d '`\\|' | grep -E "${1}" | tr -d '\\-')
 
@@ -643,6 +645,30 @@ select_blkdev() {
     # shellcheck disable=SC2034
     retval="$(whiptail --title "$2" --cancel-button Cancel --ok-button Select --menu "\\n${3}" "${count}" 76 0 "${array[@]}" 3>&1 1>&2 2>&3)"
   fi
+}
+
+## Check if a block device (a disk or partition) holds the running system,
+## i.e. if it is or contains the device mounted as /, /boot/firmware or /boot.
+## Prints the mountpoint found.
+## Valid arguments: block device path such as /dev/sda or /dev/sda2
+##
+##    blkdev_holds_system(String device)
+##
+blkdev_holds_system() {
+  local devices
+  local mnt
+  local majMin
+
+  # MAJ:MIN of the device and all its partitions; compare numbers, not names, as / can show as /dev/root
+  if ! devices="$(lsblk -nro MAJ:MIN "$1" 2> /dev/null)" || [[ -z $devices ]]; then return 1; fi
+  for mnt in / /boot/firmware /boot; do
+    majMin="$(findmnt -nro MAJ:MIN --mountpoint "$mnt" 2> /dev/null)" || continue
+    if [[ -n $majMin ]] && grep -qxF "$majMin" <<< "$devices"; then
+      echo "$mnt"
+      return 0
+    fi
+  done
+  return 1
 }
 
 ## install bind9-dnsutils package if available (currently only in sid and focal)

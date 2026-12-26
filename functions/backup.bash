@@ -349,6 +349,49 @@ amanda_setup() {
   fi
 }
 
+## Check that SD mirroring can safely write to a destination device:
+## the internal SD card source must exist, the destination must be a block device
+## that does not hold the running system, and the partitions to be written must
+## not be mounted anywhere but on the sync mountpoint.
+## Prints "FAILED (reason)" and returns 1 if not.
+##
+##    mirror_SD_check(String source, String destination, String syncMount, String partition...)
+##
+mirror_SD_check() {
+  local src="$1"
+  local dest="$2"
+  local syncMount="$3"
+  local mnt
+  local part
+  local target
+
+  shift 3
+  if ! [[ -b $src ]]; then
+    echo "FAILED (no internal SD card ${src}, nothing to mirror)"
+    return 1
+  fi
+  if [[ $src == "$dest" ]]; then
+    echo "FAILED (source = destination)"
+    return 1
+  fi
+  if ! [[ -b $dest ]] || ! [[ $(blockdev --getsize64 "$dest") ]]; then
+    echo "FAILED (bad destination ${dest})"
+    return 1
+  fi
+  if mnt="$(blkdev_holds_system "$dest")"; then
+    echo "FAILED (${dest} holds the running system's ${mnt})"
+    return 1
+  fi
+  for part in "$@"; do
+    [[ -b $part ]] || continue
+    while read -r target; do
+      if [[ -n $target ]] && [[ $target != "$syncMount" ]]; then
+        echo "FAILED (destination ${part} is mounted on ${target})"
+        return 1
+      fi
+    done < <(findmnt -nro TARGET --source "$part" 2> /dev/null)
+  done
+}
 
 ## "raw" copy partition using dd or mount and use rsync to sync "diff"
 ## Valid "method" arguments: "raw", "diff"
@@ -375,19 +418,7 @@ mirror_SD() {
     # shellcheck disable=SC2154
     dest="/dev/${retval}"
   fi
-  if [[ $src == "$dest" ]]; then
-    echo "FAILED (source = destination)"
-    return 1
-  fi
-  if ! [[ $(blockdev --getsize64 "$dest") ]]; then
-    echo "FAILED (bad destination)"
-    return 1
-  fi
-  # shellcheck disable=SC2016
-  if mount | grep -Eq '$dest[12]'; then
-    echo "FAILED (destination mounted)"
-    return 1
-  fi
+  if ! mirror_SD_check "$src" "$dest" "$syncMount" "${dest}1" "${dest}2"; then return 1; fi
   if ! [[ -d $syncMount ]]; then
     mkdir -p "$syncMount"
   fi
@@ -414,9 +445,13 @@ mirror_SD() {
       sfdisk -d /dev/mmcblk0 | sfdisk --force "$dest"
       partprobe
     fi
+    # a previous rsync run may have left the destination mounted on the sync mountpoint
+    while umount -q "${dest}1"; do : ; done
+    while umount -q "${dest}2"; do : ; done
     echo "Taking a raw partition copy, be prepared this may take long such as 20-30 minutes for a 16 GB SD card"
-    if ! cond_redirect dd if="${src}p1" bs=1M of="${dest}1" status=progress; then echo "FAILED (raw device copy of ${dest}1)"; dirty="yes"; fi
-    if ! cond_redirect dd if="${src}p2" bs=1M of="${dest}2" status=progress; then echo "FAILED (raw device copy of ${dest}2)"; dirty="yes"; fi
+    # without a complete copy of boot and root, the steps below must not touch the destination
+    if ! cond_redirect dd if="${src}p1" bs=1M of="${dest}1" status=progress; then echo "FAILED (raw device copy of ${dest}1)"; return 1; fi
+    if ! cond_redirect dd if="${src}p2" bs=1M of="${dest}2" status=progress; then echo "FAILED (raw device copy of ${dest}2)"; return 1; fi
     sfdisk -d ${src} | grep -q "^${src}p3" && if ! cond_redirect dd if="${src}p3" bs=1M of="${dest}3" status=progress; then echo "FAILED (raw device copy of ${dest}3)"; dirty="yes"; fi
     # flush kernel buffers and let udev settle so blkid/mount see the freshly written partitions
     cond_redirect sync
@@ -428,6 +463,10 @@ mirror_SD() {
     if [[ $fsckResult -ge 4 ]]; then echo "FAILED (e2fsck)"; dirty="yes"; fi
     if ! cond_redirect tune2fs "${dest}2" -U random; then echo "FAILED (set random UUID)"; dirty="yes"; fi
     origPartUUID="$(blkid -s PTUUID -o value "$src")"
+    if ! [[ $origPartUUID =~ ^[[:xdigit:]]{8}$ ]]; then
+      echo "FAILED (no disk ID on ${src}, PARTUUID, cmdline.txt and fstab of ${dest} left unchanged)"
+      return 1
+    fi
     if ! (yes | set-partuuid "${dest}2" random) &> /dev/null; then echo "FAILED (set random PARTUUID)"; dirty="yes"; fi
     cond_redirect udevadm settle
     # use the disk ID actually on the destination: set-partuuid may fail after it already changed it
@@ -469,6 +508,7 @@ mirror_SD() {
     else
       dest="${dest}2"
     fi
+    if ! mirror_SD_check "$src" "$dest" "$syncMount" "$dest"; then return 1; fi
     mount "$dest" "$syncMount"
     if ! (mountpoint -q "$syncMount"); then echo "FAILED (${dest} is not mounted as ${syncMount})"; return 1; fi
     cond_redirect rsync --one-file-system --exclude={'/etc/fstab','/etc/systemd/system/*.mount','/opt/zram','/srv/*'} --delete -aKRh "/" "$syncMount"
@@ -505,6 +545,7 @@ setup_mirror_SD() {
   local sDir=${storageDir:1}
   local storageRemovalQuery="Do you also want to remove the storage mount for ${storageDir}?\\nIf you do not but remove the physical device it is located on, you will have trouble every time you restart your system.\\nRemember though it might also contain data you might want to keep such as your Amanda backup data. If ${storageDir} is not where your mount is, stop now and enter your mountpoint in /etc/openhabian.conf as the storagedir= parameter."
   local svcname
+  local checkResult
 
   if ! cond_redirect install -m 755 "${sdIncludesDir}/set-partuuid" /usr/local/sbin; then echo "FAILED (install set-partuuid)"; return 1; fi
   echo -n "$(timestamp) [openHABian] Setting up automated SD mirroring and backup... "
@@ -552,13 +593,11 @@ setup_mirror_SD() {
   else
     dest="$backupdrive"
   fi
-  if ! [[ $(blockdev --getsize64 "$dest") ]]; then
-    echo "FAILED (bad destination)"
-    return 1
-  fi
-  # shellcheck disable=SC2016
-  if mount | grep -Eq '$dest[12]'; then
-    echo "FAILED (destination mounted)"
+  if ! checkResult="$(mirror_SD_check "$src" "$dest" "${storageDir}/syncmount" "${dest}1" "${dest}2")"; then
+    echo "$checkResult"
+    if [[ -n $INTERACTIVE ]]; then
+      whiptail --title "Cannot mirror to $dest" --msgbox "Cannot set up SD mirroring to ${dest}:\\n\\n${checkResult}" 10 80
+    fi
     return 1
   fi
 
