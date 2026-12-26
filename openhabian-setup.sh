@@ -140,6 +140,7 @@ else
   apt_update
   whiptail_check
   load_create_config
+  timezone_consistency_check
   openhabian_console_check
   openhabian_update_check
   zram_is_installed && init_zram_mounts "autoupdate" && echo "zram_reset=done" >> /etc/openhabian.conf  # update zram to fix potential issues
