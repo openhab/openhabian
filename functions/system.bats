@@ -4,12 +4,20 @@ load system.bash
 load helpers.bash
 
 @test "unit-system_timezone" {
+  # /etc/localtime wins over a stale timedatectl (e.g. after dpkg-reconfigure tzdata)
+  OPENHABIAN_LOCALTIME="${BATS_TEST_TMPDIR}/localtime"
+  ln -sf /usr/share/zoneinfo/Europe/London "$OPENHABIAN_LOCALTIME"
   timedatectl() { echo "Europe/Amsterdam"; }
   run system_timezone
   [ "$status" -eq 0 ]
+  [ "$output" = "Europe/London" ]
+
+  # no symlink: use timedatectl
+  OPENHABIAN_LOCALTIME="${BATS_TEST_TMPDIR}/missing"
+  run system_timezone
   [ "$output" = "Europe/Amsterdam" ]
 
-  # no timedatectl (e.g. in a container): fall back to /etc/localtime, then UTC
+  # nothing at all: a value is still returned (/etc/timezone or UTC)
   timedatectl() { return 1; }
   run system_timezone
   [ "$status" -eq 0 ]
@@ -83,6 +91,11 @@ EOT
   printf ':org.apache.felix.configadmin.revision:=L"4"\nlanguage="de"\nservice.pid="org.openhab.i18n"\ntimezone="Europe/Amsterdam"\n' > "$file"
   run openhab_ui_timezone "$file"
   [ "$output" = "Europe/Amsterdam" ]
+
+  # CRLF line endings as written by openHAB on some systems
+  printf 'language="de"\r\ntimezone="Europe/Berlin"\r\n' > "$file"
+  run openhab_ui_timezone "$file"
+  [ "$output" = "Europe/Berlin" ]
 
   printf 'language="de"\n' > "$file"
   run openhab_ui_timezone "$file"

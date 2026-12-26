@@ -89,13 +89,16 @@ needed_packages() {
 ##    system_timezone()
 ##
 system_timezone() {
-  local tz
+  local tz=""
+  local localtime="${OPENHABIAN_LOCALTIME:-/etc/localtime}"   # can be changed for testing
 
-  tz="$(timedatectl show --property=Timezone --value 2> /dev/null)"
-  if [[ -z $tz ]] && [[ -L /etc/localtime ]]; then
-    tz="$(readlink -f /etc/localtime)"
-    tz="${tz#*/zoneinfo/}"
+  # /etc/localtime is what Java uses. Read it first: timedatectl may report a
+  # stale value when it was changed by other means such as dpkg-reconfigure tzdata.
+  if [[ -L $localtime ]]; then
+    tz="$(readlink -f "$localtime")"
+    if [[ $tz == */zoneinfo/* ]]; then tz="${tz#*/zoneinfo/}"; else tz=""; fi
   fi
+  if [[ -z $tz ]]; then tz="$(timedatectl show --property=Timezone --value 2> /dev/null)"; fi
   if [[ -z $tz ]]; then tz="$(cat /etc/timezone 2> /dev/null)"; fi
   echo "${tz:-UTC}"
 }
@@ -120,7 +123,8 @@ openhab_java_timezone_cleanup() {
 openhab_ui_timezone() {
   local file="${1:-${OPENHAB_USERDATA:-/var/lib/openhab}/config/org/openhab/i18n.config}"
 
-  sed -n 's|^timezone="\(.*\)"$|\1|p' "$file" 2> /dev/null | head -1
+  # the file may have CRLF line endings
+  sed -n 's|^timezone="\([^"]*\)"[[:space:]]*$|\1|p' "$file" 2> /dev/null | head -1
 }
 
 ## Set the timezone parameter in openhabian.conf (and the running shell) to the
