@@ -220,11 +220,17 @@ multitail_openhab_scheme() {
   if cond_redirect sed -i -e 's|^# misc.*$|# openHAB logs\\ninclude:/etc/multitail.openhab.conf\\n#\\n# misc|g' /etc/multitail.conf; then echo "OK"; else echo "FAILED (include)"; return 1; fi
 }
 
-## Optimize openHAB Java for low memory SBC's and set HTTP/HTTPS ports
+## Optimize openHAB Java for low memory SBC's, set HTTP/HTTPS ports and
+## make openHAB use the system timezone
 ##
 ##    openhab_misc()
 ##
 openhab_misc() {
+  # openHAB's JVM has to use the system timezone, an older openHABian set -Duser.timezone
+  if openhab_java_timezone_cleanup "/etc/default/openhab"; then
+    echo "$(timestamp) [openHABian] Removed -Duser.timezone from /etc/default/openhab, openHAB now uses the system timezone $(system_timezone)."
+    openhab_timezone_restart "openHABian removed the -Duser.timezone setting from /etc/default/openhab. openHAB now uses the system timezone $(system_timezone)."
+  fi
   if ! is_arm; then return 0; fi
 
   echo -n "$(timestamp) [openHABian] Optimizing openHAB to run on low memory single board computers... "
@@ -243,11 +249,6 @@ openhab_misc() {
   echo -n "$(timestamp) [openHABian] Setting openHAB HTTP/HTTPS ports... "
   if ! cond_redirect sed -i -e 's|^#*.*OPENHAB_HTTP_PORT=.*$|OPENHAB_HTTP_PORT=8080|g' /etc/default/openhab; then echo "FAILED"; return 1; fi
   if cond_redirect sed -i -e 's|^#*.*OPENHAB_HTTPS_PORT=.*$|OPENHAB_HTTPS_PORT=8443|g' /etc/default/openhab; then echo "OK"; else echo "FAILED"; return 1; fi
-
-  echo -n "$(timestamp) [openHABian] Setting openHAB timezone... "
-  # tz sources order: 1) /etc/openhabian.conf  2) /etc/timezone  3) default UTC
-  tz=$(cat /etc/timezone 2>/dev/null); timezone=${timezone:=$tz}
-  if cond_redirect sed -ri "s|^(EXTRA_JAVA_OPTS.*?)(interning=true)?\"|\1\2 -Duser.timezone=${timezone:-UTC}\"|g" /etc/default/openhab; then echo "OK"; else echo "FAILED"; return 1; fi
 }
 
 ## Create a openHAB dashboard title and image for the input application.

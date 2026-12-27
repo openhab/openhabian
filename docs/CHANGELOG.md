@@ -1,3 +1,12 @@
+## One timezone for system and openHAB ## December 26, 2026
+openHAB now always uses the timezone of the operating system. openHABian
+no longer sets -Duser.timezone in /etc/default/openhab and removes such a
+setting when started, restarting openHAB if needed. The timezone in
+/etc/openhabian.conf is only applied at installation and is kept in sync
+with the system timezone. Use menu option 33 to change the timezone.
+If openHAB's regional settings use a different timezone, openHABian warns
+you: set it to the system timezone there or leave it empty.
+
 ## Old package sources get repaired ## December 20, 2026
 When started, openHABian now removes the Debian unstable package source that
 older versions added to install Java on bookworm, and renews the signing key
