@@ -36,6 +36,12 @@ init_zram_mounts() {
     if cond_redirect apt-get install --yes -o DPkg::Lock::Timeout="$APTTIMEOUT" meson; then echo "OK"; else echo "FAILED"; return 1; fi
   fi
 
+  # zram-config needs getfattr and setfattr to repair files damaged by overlayfs metacopy, without them it skips the repair
+  if [[ $1 != "uninstall" ]] && ! dpkg -s 'attr' &> /dev/null; then
+    echo -n "$(timestamp) [openHABian] Installing zram required package (attr)... "
+    if cond_redirect apt-get install --yes -o DPkg::Lock::Timeout="$APTTIMEOUT" attr; then echo "OK"; else echo "FAILED"; return 1; fi
+  fi
+
   if [[ $1 == "install" ]] && ! zram_is_installed; then
     if [[ -n $INTERACTIVE ]]; then
       # display warn disclaimer and point to zram status thread on forum
