@@ -2,6 +2,15 @@ Hit tab to unselect buttons and scroll through the text using UP/DOWN or
 PGUP/PGDN. All announcements are stored in `/opt/openhabian/docs/CHANGELOG.md`
 for you to lookup.
 
+## Repair for unreadable files on ZRAM ## December 27, 2026
+On systems where ZRAM was installed or updated since the end of November,
+files in /var/log and the openHAB persistence directory could become
+inaccessible ("Input/output error", "Operation not permitted").
+openHABian now offers to update ZRAM once when started. This fixes the cause
+and makes the affected files accessible again. openHAB is stopped during the
+update. In rare cases the contents of a file are lost, see
+/usr/local/share/zram-config/log/zram-config.log for such files.
+
 ## One timezone for system and openHAB ## December 26, 2026
 openHAB now always uses the timezone of the operating system. openHABian
 no longer sets -Duser.timezone in /etc/default/openhab and removes such a

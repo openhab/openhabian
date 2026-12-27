@@ -103,6 +103,7 @@ init_zram_mounts() {
       if ! cond_redirect systemctl mask unattended-upgrades.service; then echo "FAILED (mask unattended upgrades service)"; return 1; fi
     fi
     if cond_redirect systemctl enable --now zram-config.service; then echo "OK"; else echo "FAILED (enable service)"; return 1; fi
+    zram_reset_store "/etc/openhabian.conf"
   elif [[ $1 == "uninstall" ]]; then
     echo -n "$(timestamp) [openHABian] Removing zram service... "
     if ! cond_redirect systemctl stop zram-config.service zsync.service; then echo "FAILED (stop zram)"; return 1; fi
@@ -122,8 +123,6 @@ init_zram_mounts() {
     if ! cond_redirect rm -f /var/log/zram-config; then echo "FAILED (zram-config link)"; return 1; fi
     if cond_redirect rm -f /etc/logrotate.d/zram-config; then echo "OK"; else echo "FAILED (logrotate)"; return 1; fi
   elif zram_is_installed; then
-    # shellcheck disable=SC2154
-    if [[ $1 == "autoupdate" ]] && [[ -n $zram_reset ]]; then return 0; fi
     echo -n "$(timestamp) [openHABian] Updating zram service... "
     if ! cond_redirect systemctl stop zram-config.service; then echo "FAILED (stop zram)"; return 1; fi
     if ! cond_redirect mkdir -p /usr/local/lib/zram-config/; then echo "FAILED (create directory)"; return 1; fi
@@ -154,10 +153,63 @@ init_zram_mounts() {
     fi
     if ! cond_redirect systemctl -q daemon-reload; then echo "FAILED (daemon-reload)"; return 1; fi
     if cond_redirect systemctl restart zram-config.service; then echo "OK"; else echo "FAILED (start service)"; return 1; fi
+    zram_reset_store "/etc/openhabian.conf"
   else
     echo "$(timestamp) [openHABian] Refusing to update zram as it is not installed, please install and then try again... EXITING"
     return 1
   fi
+}
+
+## Remember in openhabian.conf that the installed zram-config has the latest
+## one time fix, see zram_autoupdate().
+##
+##    zram_reset_store(String file)
+##
+zram_reset_store() {
+  local file="$1"
+
+  zram_reset="metacopy"
+  if ! [[ -f $file ]]; then return 0; fi
+  # older versions appended the parameter repeatedly, keep a single line
+  # shellcheck disable=SC1003
+  sed -i -e '/^#\?zram_reset=/d' -e '$a\' "$file"
+  echo "zram_reset=${zram_reset}" >> "$file"
+}
+
+## Update zram once if it was installed or last updated before the fix for files
+## that became inaccessible on overlays mounted with metacopy=on (#2192).
+## openHAB is stopped meanwhile as it writes to directories on zram.
+##
+##    zram_autoupdate()
+##
+zram_autoupdate() {
+  local introText="Your zram installation needs an update. It fixes files in /var/log and the openHAB persistence directory that became inaccessible (\"Input/output error\").\n\nopenHAB will be stopped during the update. This can take a few minutes.\n\nUpdate now?"
+  local openhabActive="false"
+  local retVal=0
+
+  if ! is_arm || ! zram_is_installed || [[ $zram_reset == "metacopy" ]]; then return 0; fi
+
+  if [[ -n $INTERACTIVE ]]; then
+    if ! (whiptail --title "zram update" --yes-button "Update" --no-button "Later" --yesno "$introText" 15 80); then
+      echo "$(timestamp) [openHABian] zram update postponed by user."
+      return 0
+    fi
+  fi
+
+  if systemctl is-active --quiet openhab.service 2> /dev/null; then
+    openhabActive="true"
+    echo -n "$(timestamp) [openHABian] Stopping openHAB to update zram... "
+    if cond_redirect systemctl stop openhab.service; then echo "OK"; else echo "FAILED"; return 1; fi
+  fi
+  if ! init_zram_mounts "update"; then
+    retVal=1
+    cond_redirect systemctl start zram-config.service
+  fi
+  if [[ $openhabActive == "true" ]]; then
+    echo -n "$(timestamp) [openHABian] Starting openHAB again... "
+    if cond_redirect systemctl start openhab.service; then echo "OK"; else echo "FAILED"; retVal=1; fi
+  fi
+  return $retVal
 }
 
 zram_setup() {
