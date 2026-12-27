@@ -143,7 +143,7 @@ else
   timezone_consistency_check
   openhabian_console_check
   openhabian_update_check
-  zram_is_installed && init_zram_mounts "autoupdate" && echo "zram_reset=done" >> /etc/openhabian.conf  # update zram to fix potential issues
+  zram_autoupdate
   jsscripting_npm_check "openhab"
   jsscripting_npm_check "openhab_rules_tools"
   frontail_remove
