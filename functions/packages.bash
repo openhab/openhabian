@@ -889,7 +889,7 @@ if [ "$setupMode" = "install" ]; then
         fi
         return 1
     else
-        echo "$(timestamp) [openHABian] The installed python version ($system_python_version) is more recent than the minimum requirement ($min_python_version)..."
+        echo "$(timestamp) [openHABian] The available Python version ($available_python_version) meets the minimum requirement ($min_python_version)..."
     fi
     
     echo "$(timestamp) [openHABian] Check if the esphome-device-builder.service is already running..."
@@ -900,7 +900,7 @@ if [ "$setupMode" = "install" ]; then
             if [[ -n $INTERACTIVE ]]; then
                 whiptail --title "$whiptailTitle" --msgbox "$majorUpdateText_path" 14 69
             fi
-            return 0
+            return 1
         fi
         setupMode="update"
     else
@@ -909,14 +909,13 @@ if [ "$setupMode" = "install" ]; then
     # this check was implemented in case of changing the config file path from /etc/openhab/ESPHome to /opt/esphome_device_builder/config --> 09/2026
     echo "$(timestamp) [openHABian] Check if config files are existing in the old config folder: $esphomeConfigDir_old ..."
     if [ -d "$esphomeConfigDir_old" ]; then 
-    # explicit, quoted test: true if any top-level *.yaml exists  
-        if find "$esphomeConfigDir_old" -maxdepth 1 -type f \( -name '*.yaml' -o -name '*.yml' \) -print -quit | grep -q .;  then  
+        if find "$esphomeConfigDir_old" -type f \( -name '*.yaml' -o -name '*.yml' \) -print -quit | grep -q .; then
             # legacy configs found — do NOT remove; instruct user to move them  
             echo "$(timestamp) [openHABian] Legacy ESPHome config files found in $esphomeConfigDir_old. Please move them to $esphomeConfigDir and run the instalation / upgrade again."  
             if [[ -n $INTERACTIVE ]]; then  
                 whiptail --title "$whiptailTitle" --msgbox "Legacy ESPHome config files were found in:\n\n$esphomeConfigDir_old\n\nPlease move your .yaml files to:\n\n$esphomeConfigDir\n\nThen re-run the installation." 12 70  
             fi  
-            return 0
+            return 1
         else  
             # no yaml files — safe to remove the legacy folder  
             if ! rm -rf "$esphomeConfigDir_old"; then  
@@ -938,16 +937,17 @@ case "$setupMode" in
     install)
         echo "$(timestamp) [openHABian] $installStartText";
         echo "$(timestamp) [openHABian] Check if Python 3 - Venv and pip are already installed and up to date..."
-        if ! python3-venv -m venv --help >/dev/null 2>&1 ||\
+        python3_venv_status="$(dpkg-query -W -f='${Status}' python3-venv 2>/dev/null || true)"
+        if [ "$python3_venv_status" != "install ok installed" ] ||\
            ! [ "$(printf "%s\n%s" "$min_python_version" "$(python3 -V 2>/dev/null | awk '{print $2}')" | sort -V | head -n1)" = "$min_python_version" ]; then
             echo "$(timestamp) [openHABian] updating Python 3 and pip..."
-            if ! cond_redirect apt install -y python3-venv; then
-                echo -e "$(timestamp) [openHABian] ${COL_RED}Error: Failed to update Python 3 and pip.${COL_DEF}"
+            if ! cond_redirect apt-get install -y python3 python3-venv; then
+                echo -e "$(timestamp) [openHABian] ${COL_RED}Error: Failed to install Python 3 and python3-venv.${COL_DEF}"
                 return 1
             fi
         else
             echo "$(timestamp) [openHABian] Python 3 - Venv and pip are already installed and up to date --> skip python installation"
-        fi 
+        fi
         echo "$(timestamp) [openHABian] Creating directory at $esphomeDir and set permissions"
         if ! mkdir -p "$esphomeDir"; then
             echo -e "$(timestamp) [openHABian] ${COL_RED}Error: Failed to create $esphomeDir${COL_DEF}"
@@ -1024,7 +1024,7 @@ case "$setupMode" in
             if [[ -n $INTERACTIVE ]]; then
                 whiptail --title "$whiptailTitle" --msgbox "$majorUpdateText_venv" 14 69
             fi
-            return 0
+            return 1
         else
             echo "$(timestamp) [openHABian] python3 version inside venv ($venv_python_version) is higher than minimum ($min_python_version) --> no venv update needed."
         fi
@@ -1079,13 +1079,9 @@ case "$setupMode" in
             echo -e "$(timestamp) [openHABian] ${COL_RED}Error: Failed to remove ESPHome Device Builder venv directory: $esphomeDir/venv.${COL_DEF}"
             return 1
         fi
-        # check if the esphome_config exists to prevent an error message during an major upgrade     
-        if [ -d "$esphomeConfigDir" ] && \
-           ! find $esphomeConfigDir  -maxdepth 1 -type f \( -name '*.yaml' -o -name '*.yml' \) -print -quit | grep -q .; then
-            echo -e "$(timestamp) [openHABian] ${COL_RED}Error: Failed to remove all unneccesary files an folder: $esphomeConfigDir...${COL_DEF}"
-            return 1
+        if [ -d "$esphomeConfigDir" ]; then
+            echo "$(timestamp) [openHABian] ESPHome Device Builder configuration directory is preserved: $esphomeConfigDir"
         fi
-        echo "$(timestamp) [openHABian] ESPHome Device Builder config files are still available: $esphomeConfigDir"
         echo -e "$(timestamp) [openHABian] ${COL_GREEN}ESPHome Device Builder uninstallation complete!${COL_DEF}"
         if [[ -n $INTERACTIVE ]]; then
             whiptail --title "$whiptailTitle" --msgbox "$uninstallEndText" 8 60
