@@ -851,7 +851,7 @@ local setupMode="$1"
 local port=6052
 local min_python_version="3.12"
 
-# Whiptail / Console messages 
+# Whiptail / Console messages
 local whiptailTitle="ESPHome Device Builder - Setup"
 local installStartText="No ESPHome Device Builder service detectet --> start installation"
 local installEndText="ESPHome Device Builder has been completely installed"
@@ -891,7 +891,7 @@ if [ "$setupMode" = "install" ]; then
     else
         echo "$(timestamp) [openHABian] The available Python version ($available_python_version) meets the minimum requirement ($min_python_version)..."
     fi
-    
+
     echo "$(timestamp) [openHABian] Check if the esphome-device-builder.service is already running..."
     if systemctl list-unit-files esphome-device-builder.service --no-legend | grep -q '^esphome-device-builder\.service' || systemctl is-active --quiet esphome-device-builder.service; then
         echo "$(timestamp) [openHABian] Check /etc/systemd/system/esphome-device-builder.service, if a major update is neccesary..."
@@ -904,24 +904,24 @@ if [ "$setupMode" = "install" ]; then
         fi
         setupMode="update"
     else
-        setupMode="install" 
+        setupMode="install"
     fi
     # this check was implemented in case of changing the config file path from /etc/openhab/ESPHome to /opt/esphome_device_builder/config --> 09/2026
     echo "$(timestamp) [openHABian] Check if config files are existing in the old config folder: $esphomeConfigDir_old ..."
-    if [ -d "$esphomeConfigDir_old" ]; then 
+    if [ -d "$esphomeConfigDir_old" ]; then
         if find "$esphomeConfigDir_old" -type f \( -name '*.yaml' -o -name '*.yml' \) -print -quit | grep -q .; then
-            # legacy configs found — do NOT remove; instruct user to move them  
-            echo "$(timestamp) [openHABian] Legacy ESPHome config files found in $esphomeConfigDir_old. Please move them to $esphomeConfigDir and run the instalation / upgrade again."  
-            if [[ -n $INTERACTIVE ]]; then  
-                whiptail --title "$whiptailTitle" --msgbox "Legacy ESPHome config files were found in:\n\n$esphomeConfigDir_old\n\nPlease move your .yaml files to:\n\n$esphomeConfigDir\n\nThen re-run the installation." 12 70  
-            fi  
+            # legacy configs found — do NOT remove; instruct user to move them
+            echo "$(timestamp) [openHABian] Legacy ESPHome config files found in $esphomeConfigDir_old. Please move them to $esphomeConfigDir and run the instalation / upgrade again."
+            if [[ -n $INTERACTIVE ]]; then
+                whiptail --title "$whiptailTitle" --msgbox "Legacy ESPHome config files were found in:\n\n$esphomeConfigDir_old\n\nPlease move your .yaml files to:\n\n$esphomeConfigDir\n\nThen re-run the installation." 12 70
+            fi
             return 1
-        else  
-            # no yaml files — safe to remove the legacy folder  
-            if ! rm -rf "$esphomeConfigDir_old"; then  
-                echo "$(timestamp) [openHABian] ${COL_RED}Error: Failed to remove legacy folder $esphomeConfigDir_old${COL_DEF}"  
-                return 1  
-            fi  
+        else
+            # no yaml files — safe to remove the legacy folder
+            if ! rm -rf "$esphomeConfigDir_old"; then
+                echo "$(timestamp) [openHABian] ${COL_RED}Error: Failed to remove legacy folder $esphomeConfigDir_old${COL_DEF}"
+                return 1
+            fi
         fi
     fi
 elif  [ "$setupMode" = "remove" ]; then
@@ -991,7 +991,7 @@ case "$setupMode" in
         echo "$(timestamp) [openHABian] modifying systemd service file..."
         # Use + as separator in sed instead of / because in the path are / included
         if ! sed -i "s+<username>+$LOGNAME+g; s+<esphome-directory>+$esphomeDir+g; s+<esphome-config-directory>+$esphomeConfigDir+g; s+# dynamically replaced in script++g" /etc/systemd/system/esphome-device-builder.service; then
-            echo -e "$(timestamp) [openHABian] ${COL_RED}Error: Failed to modify systemd service file.${COL_DEF}"  
+            echo -e "$(timestamp) [openHABian] ${COL_RED}Error: Failed to modify systemd service file.${COL_DEF}"
             return 1
         fi
         echo "$(timestamp) [openHABian] Reloading systemd daemon and starting the ESPHome Device Builder service..."
@@ -1036,7 +1036,7 @@ case "$setupMode" in
             return 1
         fi
         echo "$(timestamp) [openHABian] updating ESPHome Device Builder..."
-        if ! pip3 install --upgrade esphome-device-builder -q; then   
+        if ! pip3 install --upgrade esphome-device-builder -q; then
             echo -e "$(timestamp) [openHABian] ${COL_RED}Error: Failed to update ESPHome Device Builder.${COL_DEF}"
         return 1
         fi
@@ -1049,12 +1049,12 @@ case "$setupMode" in
 
     remove)
         echo "$(timestamp) [openHABian] $uninstallStartText"
-        
+
         # Check if the esphome-device-builder.service is active. If YES stop and disable the service
         # This check is neccesary to prevent a failure after an unsucsessful installation
         if systemctl is-active --quiet esphome-device-builder.service; then
             echo "$(timestamp) [openHABian] Stopping the ESPHome Device Builder service."
-            if ! SILENT=1 cond_redirect systemctl stop esphome-device-builder.service; then 
+            if ! SILENT=1 cond_redirect systemctl stop esphome-device-builder.service; then
                 echo "$(timestamp) [openHABian] ${COL_RED}Error: Failed to stop ESPHome Device Builder service.${COL_DEF}"
                 return 1
             fi
