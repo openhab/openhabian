@@ -1080,7 +1080,7 @@ case "$setupMode" in
             return 1
         fi
         # check if the esphome_config exists to prevent an error message during an major upgrade     
-        if [ -d "$esphomeConfigDir" ] && \ 
+        if [ -d "$esphomeConfigDir" ] && \
            ! find $esphomeConfigDir  -maxdepth 1 -type f \( -name '*.yaml' -o -name '*.yml' \) -print -quit | grep -q .; then
             echo -e "$(timestamp) [openHABian] ${COL_RED}Error: Failed to remove all unneccesary files an folder: $esphomeConfigDir...${COL_DEF}"
             return 1
