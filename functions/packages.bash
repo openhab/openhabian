@@ -893,7 +893,7 @@ if [ "$setupMode" = "install" ]; then
     fi
     
     echo "$(timestamp) [openHABian] Check if the esphome-device-builder.service is already running..."
-    if systemctl is-active --quiet esphome-device-builder.service; then
+    if systemctl list-unit-files esphome-device-builder.service --no-legend | grep -q '^esphome-device-builder\.service' || systemctl is-active --quiet esphome-device-builder.service; then
         echo "$(timestamp) [openHABian] Check /etc/systemd/system/esphome-device-builder.service, if a major update is neccesary..."
         if grep -q "$esphomeConfigDir_old" /etc/systemd/system/esphome-device-builder.service; then
             echo "$(timestamp) [openHABian] major update detected..."
@@ -912,10 +912,11 @@ if [ "$setupMode" = "install" ]; then
     # explicit, quoted test: true if any top-level *.yaml exists  
         if find "$esphomeConfigDir_old" -maxdepth 1 -type f \( -name '*.yaml' -o -name '*.yml' \) -print -quit | grep -q .;  then  
             # legacy configs found — do NOT remove; instruct user to move them  
-            echo "$(timestamp) [openHABian] Legacy ESPHome config files found in $esphomeConfigDir_old. Please move them to $esphomeConfigDir before proceeding."  
+            echo "$(timestamp) [openHABian] Legacy ESPHome config files found in $esphomeConfigDir_old. Please move them to $esphomeConfigDir and run the instalation / upgrade again."  
             if [[ -n $INTERACTIVE ]]; then  
                 whiptail --title "$whiptailTitle" --msgbox "Legacy ESPHome config files were found in:\n\n$esphomeConfigDir_old\n\nPlease move your .yaml files to:\n\n$esphomeConfigDir\n\nThen re-run the installation." 12 70  
             fi  
+            return 0
         else  
             # no yaml files — safe to remove the legacy folder  
             if ! rm -rf "$esphomeConfigDir_old"; then  
@@ -1079,8 +1080,8 @@ case "$setupMode" in
             return 1
         fi
         # check if the esphome_config exists to prevent an error message during an major upgrade     
-        if [ -d "$esphomeConfigDir" ] && \
-           ! find $esphomeConfigDir -mindepth 1 ! -name "*.yaml" -exec rm -rf {} +; then
+        if [ -d "$esphomeConfigDir" ] && \ 
+           ! find $esphomeConfigDir  -maxdepth 1 -type f \( -name '*.yaml' -o -name '*.yml' \) -print -quit | grep -q .; then
             echo -e "$(timestamp) [openHABian] ${COL_RED}Error: Failed to remove all unneccesary files an folder: $esphomeConfigDir...${COL_DEF}"
             return 1
         fi
