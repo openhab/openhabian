@@ -841,7 +841,7 @@ setup_evcc() {
 ## 
 
 setup_esphome_device_builder() {
-   
+
 # Variables
 local esphomeConfigDir_old="/etc/openhab/ESPHome"
 local esphomeDir="/opt/esphome_device_builder"
@@ -850,6 +850,10 @@ local serviceTemplate="${BASEDIR:-/opt/openhabian}/includes/esphome-device-build
 local setupMode="$1"
 local port=6052
 local min_python_version="3.12"
+local ip=""
+
+#get host ip address for whiptail message
+ip=$(hostname -I | awk '{print $1}')
 
 # Whiptail / Console messages
 local whiptailTitle="ESPHome Device Builder - Setup"
@@ -860,13 +864,14 @@ local updateEndText="ESPHome Device Builder has been completely updated"
 local uninstallStartText="Start uninstalling the ESPHome Device Builder"
 local uninstallEndText="ESPHome Device Builder has been completely uninstalled"
 local errorText="An Error occured!\nFor Details please have a look at the shell messages".
-local portText="Access the webinterface at http://<your-ip>:$port"
+local portText="Access the webinterface at http://${ip}:${port}"
 local majorUpdateText_path="##################### Major update detected #####################\nThe ESPHome Device Builder configuration path has changed\n--> $esphomeConfigDir\n--> the configuration files are no longer included\n    in the openHABian backup function!\n\n############# Caution: Manual intervention required #############\n1. remove  ESPHome Device Builder manually via opeHABian\n2. move your config files (*.yaml) manually \n   from $esphomeConfigDir_old \n   to $esphomeConfigDir\n3. install ESPHome Device Builder manually via openHABian"
 local majorUpdateText_venv="##################### Major update detected #####################\nThe python Verson inside the venv has to be updatet.\n\n\n############# Caution: Manual intervention required #############\n1. remove  ESPHome Device Builder manually via opeHABian\n2. install ESPHome Device Builder manually via openHABian"
 
+#start script
 echo "$(timestamp) [openHABian] ##########################################################################################################"
 echo "$(timestamp) [openHABian] ESPHome Setup"
-  
+
 # This pre-check is necessary to decide if install or update routine is necessary and if the needed minimum python version is available for the system.
 if [ "$setupMode" = "install" ]; then
     echo "$(timestamp) [openHABian] The option installation / update was selected"
@@ -1036,7 +1041,7 @@ case "$setupMode" in
             return 1
         fi
         echo "$(timestamp) [openHABian] updating ESPHome Device Builder..."
-        if ! pip3 install --upgrade esphome-device-builder -q; then
+        if ! pip3 install --upgrade 'esphome-device-builder[esphome]' -q; then
             echo -e "$(timestamp) [openHABian] ${COL_RED}Error: Failed to update ESPHome Device Builder.${COL_DEF}"
         return 1
         fi
@@ -1049,7 +1054,6 @@ case "$setupMode" in
 
     remove)
         echo "$(timestamp) [openHABian] $uninstallStartText"
-
         # Check if the esphome-device-builder.service is active. If YES stop and disable the service
         # This check is neccesary to prevent a failure after an unsucsessful installation
         if systemctl is-active --quiet esphome-device-builder.service; then
@@ -1079,9 +1083,12 @@ case "$setupMode" in
             echo -e "$(timestamp) [openHABian] ${COL_RED}Error: Failed to remove ESPHome Device Builder venv directory: $esphomeDir/venv.${COL_DEF}"
             return 1
         fi
-        if [ -d "$esphomeConfigDir" ]; then
-            echo "$(timestamp) [openHABian] ESPHome Device Builder configuration directory is preserved: $esphomeConfigDir"
+        if [ -d "$esphomeConfigDir" ] && \
+           ! find "$esphomeConfigDir" -mindepth 1 -maxdepth 1 ! \( -type f \( -name "*.yaml" -o -name "*.yml" \) \) -exec rm -rf -- {} +; then
+            echo -e "$(timestamp) [openHABian] ${COL_RED}Error: Failed to remove all unneccesary files an folder: $esphomeConfigDir...${COL_DEF}"
+            return 1
         fi
+        echo "$(timestamp) [openHABian] ESPHome Device Builder config files are still available: $esphomeConfigDir"
         echo -e "$(timestamp) [openHABian] ${COL_GREEN}ESPHome Device Builder uninstallation complete!${COL_DEF}"
         if [[ -n $INTERACTIVE ]]; then
             whiptail --title "$whiptailTitle" --msgbox "$uninstallEndText" 8 60
