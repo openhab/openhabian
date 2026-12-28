@@ -2,15 +2,53 @@
 # shellcheck disable=SC2181
 
 ## Function for installing NodeJS for nodered, zigbee2mqtt and other addons.
+## NodeSource packages exist for amd64 and arm64 only, its setup script refuses
+## 32 bit systems. These get the latest NodeJS 22 release from nodejs.org instead
+## (armv6l from unofficial-builds), installed to /usr/local.
 ##
 ##    nodejs_setup()
 ##
 nodejs_setup() {
   if node_is_installed; then return 0; fi
-  sleep 2; # to avoid conflict with lock from previous apt commands
-  curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
-  sudo apt-get install -y nodejs 
-  npm install -g pnpm
+
+  local nodeMajor="22"
+  local dist="https://nodejs.org/dist"
+  local nodeArch nodeVersion temp
+
+  case "$(dpkg --print-architecture)" in
+    armhf|armel)
+      if is_armv6l; then nodeArch="armv6l"; dist="https://unofficial-builds.nodejs.org/download/release"; else nodeArch="armv7l"; fi
+      nodeVersion="$(curl -fsSL "${dist}/index.json" | jq -r --arg m "v${nodeMajor}." --arg f "linux-${nodeArch}" '[.[] | select((.version | startswith($m)) and (.files | index($f)))][0].version')"
+      if [[ -z $nodeVersion ]] || [[ $nodeVersion == "null" ]]; then echo "FAILED (no NodeJS ${nodeMajor} release for linux-${nodeArch})"; return 1; fi
+      temp="$(mktemp "${TMPDIR:-/tmp}"/openhabian.XXXXX)"
+      if ! curl -fsSL -o "$temp" "${dist}/${nodeVersion}/node-${nodeVersion}-linux-${nodeArch}.tar.xz"; then echo "FAILED (download NodeJS ${nodeVersion})"; rm -f "$temp"; return 1; fi
+      if ! tar -Jxf "$temp" --strip-components=1 --no-same-owner -C /usr/local; then echo "FAILED (extract NodeJS ${nodeVersion})"; rm -f "$temp"; return 1; fi
+      rm -f "$temp"
+      hash -r
+      ;;
+    *)
+      sleep 2; # to avoid conflict with lock from previous apt commands
+      if ! curl -fsSL "https://deb.nodesource.com/setup_${nodeMajor}.x" | bash -; then echo "FAILED (NodeSource repository setup)"; return 1; fi
+      if ! apt-get install --yes -o DPkg::Lock::Timeout="${APTTIMEOUT:-60}" nodejs; then echo "FAILED (apt-get install nodejs)"; return 1; fi
+      ;;
+  esac
+  if ! node_is_installed; then echo "FAILED (NodeJS $(node --version 2>/dev/null) still active, 20 or newer required)"; return 1; fi
+}
+
+## Function for installing pnpm, the package manager Zigbee2MQTT is built with.
+## pnpm 12 and newer ship prebuilt binaries only and have none for 32 bit ARM,
+## pnpm 11 is plain JavaScript and runs there on NodeJS 22.13 or newer.
+##
+##    pnpm_setup()
+##
+pnpm_setup() {
+  local version="latest"
+
+  if [[ -x $(command -v pnpm) ]]; then return 0; fi
+  case "$(dpkg --print-architecture)" in
+    armhf|armel) version="11" ;;
+  esac
+  if ! npm install -g "pnpm@${version}"; then echo "FAILED (npm install pnpm@${version})"; return 1; fi
 }
 
 
@@ -284,6 +322,7 @@ zigbee2mqtt_setup() {
 
   # Dependencies & download
   cond_redirect nodejs_setup || return 1
+  cond_redirect pnpm_setup || return 1
   cond_redirect zigbee2mqtt_download || return 1
 
   # Log dir & .env
@@ -309,7 +348,7 @@ EOF
 
   # Install node_modules inkl. prepack scripts
   cd /opt/zigbee2mqtt || (echo "FAILED (cd)"; return 1)
-  cond_redirect sudo -u "${username:-openhabian}" /usr/bin/pnpm install --frozen-lockfile --ignore-scripts=false
+  cond_redirect sudo -u "${username:-openhabian}" "$(command -v pnpm)" install --frozen-lockfile --ignore-scripts=false
 
   systemctl daemon-reload
   systemctl enable --now zigbee2mqtt.service

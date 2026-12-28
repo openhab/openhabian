@@ -207,7 +207,7 @@ Press <kbd>Esc</kbd> twice to exit the configuration tool.
 
 We try to setup everything for you so that you don't have to do any additional configuration if you don't want to, however there are a couple things that sometimes don't quite work so it is always good to double check them:
 
--   **Timezone**: Your timezone is typically set by your network, but if it appears to be the wrong time you can use menu option 33 to set it manually.
+-   **Timezone**: Your timezone is typically set by your network, but if it appears to be the wrong time you can use menu option 33 to set it manually. openHAB always uses the timezone of the operating system, see [`timezone`](#timezone).
 -   **Language**: By default we set the `locale` setting to `en_US.UTF8` as this tends to be the best for error messages, it can be changed using menu option 32.
 -   **Passwords**: You should change the default password using menu option 34.
 
@@ -307,6 +307,12 @@ adminkeyurl="https://example.com/mysshkey.pub"
 
 Timezone to set the system to.
 Typically should be set to your current timezone following the "Region/City" general format, see the Debian documentation for more information.
+
+The timezone of the operating system is the only timezone setting that counts:
+
+-   This parameter is only applied at installation. Afterwards openHABian keeps it in sync with the system timezone, so changing it later has no effect. Use menu option 33 to change the timezone.
+-   openHAB's Java runtime uses the system timezone. openHABian does not set `-Duser.timezone` in `/etc/default/openhab` and removes it when found, restarting openHAB if needed.
+-   The timezone in openHAB's regional settings (Settings -> Regional Settings) should be left empty or set to the system timezone. openHABian warns you if it differs.
 
 ::: details Example
 ```
@@ -458,7 +464,10 @@ apttimeout="60"
 
 #### `java_opt`
 
-Java version to install, valid options are: 17, 21, Temurin17, Temurin21, 11 (legacy)
+Java version to install, valid options are: 17, 21, 25, Temurin17, Temurin21
+Java 21 is recommended for openHAB 5. openHAB 5.3 and newer can also run on Java 25.
+Where your distribution has no OpenJDK package for the requested version, Eclipse Temurin is installed instead:
+on bookworm for 21 and 25, on trixie for 17.
 
 ::: details Example
 ```

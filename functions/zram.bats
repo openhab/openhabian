@@ -122,6 +122,69 @@ check_zram_removal() {
   rm -rf "$backupDir"
 }
 
+@test "unit-zram_reset_store" {
+  local file="${BATS_TEST_TMPDIR}/openhabian.conf"
+
+  printf 'zraminstall=enable\nzram_reset=done # comment\nhotspot=enable\nzram_reset=done\nzram_reset=done' > "$file"
+  zram_reset_store "$file"
+  [ "$(cat "$file")" = "$(printf 'zraminstall=enable\nhotspot=enable\nzram_reset=metacopy')" ]
+  zram_reset_store "$file"
+  [ "$(grep -c '^zram_reset=' "$file")" -eq 1 ]
+
+  printf 'hotspot=enable' > "$file"
+  zram_reset_store "$file"
+  [ "$(cat "$file")" = "$(printf 'hotspot=enable\nzram_reset=metacopy')" ]
+
+  run zram_reset_store "${file}.missing"
+  [ "$status" -eq 0 ]
+  [ ! -e "${file}.missing" ]
+}
+
+@test "unit-zram_autoupdate" {
+  local calls="${BATS_TEST_TMPDIR}/calls"
+  local active=0 answer=0 result=0
+
+  is_arm() { return 0; }
+  zram_is_installed() { return 0; }
+  cond_redirect() { "$@"; }
+  whiptail() { return "$answer"; }
+  init_zram_mounts() { echo "zram $1" >> "$calls"; return "$result"; }
+  systemctl() { if [ "$1" = "is-active" ]; then return "$active"; fi; echo "$1 $2" >> "$calls"; }
+
+  # already updated
+  : > "$calls"
+  zram_reset="metacopy" run zram_autoupdate
+  [ "$status" -eq 0 ]
+  [ ! -s "$calls" ]
+
+  # postponed by user
+  answer=1
+  INTERACTIVE=1 zram_reset="done" run zram_autoupdate
+  [ "$status" -eq 0 ]
+  [ ! -s "$calls" ]
+
+  # openHAB is running
+  answer=0
+  INTERACTIVE=1 zram_reset="done" run zram_autoupdate
+  [ "$status" -eq 0 ]
+  [ "$(cat "$calls")" = "$(printf 'stop openhab.service\nzram update\nstart openhab.service')" ]
+
+  # openHAB is not running, parameter never set
+  : > "$calls"
+  active=3
+  zram_reset="" run zram_autoupdate
+  [ "$status" -eq 0 ]
+  [ "$(cat "$calls")" = "zram update" ]
+
+  # update fails, zram and openHAB must be started again
+  : > "$calls"
+  active=0
+  result=1
+  zram_reset="done" run zram_autoupdate
+  [ "$status" -eq 1 ]
+  [ "$(cat "$calls")" = "$(printf 'stop openhab.service\nzram update\nstart zram-config.service\nstart openhab.service')" ]
+}
+
 @test "systemdsetup-srv-mounts" {
   if ! is_systemd_booted; then skip "Not executing srv mount test because systemd is not the running init system."; fi
 

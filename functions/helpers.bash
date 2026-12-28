@@ -87,6 +87,103 @@ check_keys() {
   return 0
 }
 
+## Install the apt source package of the comitup repository, which holds the
+## repository definition and its signing key.
+## The "latest" download is only an HTML redirect to the current .deb file, so
+## read the file name from it and fall back to a known version if that fails.
+##
+##    comitup_apt_source()
+##
+comitup_apt_source() {
+  local baseURL="https://davesteele.github.io/comitup"
+  local debFile
+  local tempDeb
+
+  debFile="$(curl -fsSL "${baseURL}/latest/davesteele-comitup-apt-source_latest.html" | grep -oE 'davesteele-comitup-apt-source_[0-9.]+_all\.deb' | head -1)"
+  if [[ -z $debFile ]]; then debFile="davesteele-comitup-apt-source_1.3_all.deb"; fi
+  if ! tempDeb="$(mktemp --suffix=.deb)"; then return 1; fi
+  if ! cond_redirect wget -nv "${baseURL}/deb/${debFile}" -O "$tempDeb"; then rm -f "$tempDeb"; return 1; fi
+  if ! cond_redirect dpkg -i --force-confnew "$tempDeb"; then rm -f "$tempDeb"; return 1; fi
+  rm -f "$tempDeb"
+}
+
+## Update the comitup apt source package if an outdated version is installed.
+## The keyring of version 1.2 and older only holds signing keys that expired in
+## February 2026, so 'apt-get update' fails for the comitup repository and apt
+## can never upgrade the package by itself.
+##
+##    comitup_apt_source_update()
+##
+comitup_apt_source_update() {
+  local version
+
+  version="$(dpkg-query -W -f='${db:Status-Status} ${Version}' davesteele-comitup-apt-source 2> /dev/null)"
+  if [[ ${version%% *} != "installed" ]] || dpkg --compare-versions "${version#* }" ge "1.3"; then return 0; fi
+
+  echo -n "$(timestamp) [openHABian] Updating comitup repository signing key... "
+  if comitup_apt_source && cond_redirect apt-get --quiet update; then echo "OK"; else echo "FAILED"; return 1; fi
+}
+
+## Install the current Homegear signing key if the Homegear repository is in use
+## and its key is missing, empty or differs from the one Homegear publishes.
+## An existing key is kept if the download fails. A missing 'signed-by' is added
+## to the package source, a user defined one is left alone.
+##
+##    homegear_key_update(String aptDir, String keyringDir)
+##
+homegear_key_update() {
+  local aptList="${1}/sources.list.d/homegear.list"
+  local keyringDir="$2"
+  local repoKey
+  local tempKey
+
+  if ! grep -qsE '^[[:space:]]*deb .*apt\.homegear\.eu' "$aptList"; then return 0; fi
+
+  repoKey="$(sed -nE '/^[[:space:]]*deb .*apt\.homegear\.eu/ s/.*signed-by=([^] ]+).*/\1/p' "$aptList" | head -1)"
+  if [[ -n $repoKey ]] && [[ $repoKey != "${keyringDir}"/homegear*.gpg ]]; then return 0; fi # not set up by openHABian
+
+  echo -n "$(timestamp) [openHABian] Checking Homegear repository signing key... "
+  if ! tempKey="$(mktemp)"; then echo "FAILED (temporary file)"; return 1; fi
+  if ! curl -fsSL --max-time 15 "https://apt.homegear.eu/Release.key" 2> /dev/null | gpg --dearmor > "$tempKey" 2> /dev/null || ! [[ -s $tempKey ]]; then
+    echo "FAILED (download key)"
+    rm -f "$tempKey"
+    return 1
+  fi
+
+  if [[ -n $repoKey ]] && cmp -s "$tempKey" "$repoKey"; then
+    chmod 644 "$repoKey" # apt reads the key as user _apt
+    rm -f "$tempKey"
+    echo "OK"
+    return 0
+  fi
+
+  if ! install -m 644 "$tempKey" "${repoKey:-${keyringDir}/homegear-archive-keyring.gpg}"; then echo "FAILED (install key)"; rm -f "$tempKey"; return 1; fi
+  rm -f "$tempKey"
+  if [[ -z $repoKey ]]; then
+    repoKey="${keyringDir}/homegear-archive-keyring.gpg"
+    if ! sed -i -E "/apt\.homegear\.eu/ { s|^([[:space:]]*deb) +\[|\1 [signed-by=${repoKey} |; t; s|^([[:space:]]*deb) +|\1 [signed-by=${repoKey}] | }" "$aptList"; then echo "FAILED (package source)"; return 1; fi
+  fi
+  echo "OK (updated)"
+}
+
+## Repair package sources set up by older openHABian versions that make
+## 'apt-get update' fail. Has to run before 'apt-get update'.
+##
+##    apt_sources_repair()
+##
+apt_sources_repair() {
+  local msg="An earlier openHABian version added Debian unstable (sid) as a package source to install Java. openHABian has removed that package source now.\n\nPackages already installed from unstable stay installed but no longer get updates. If Java was installed from there, select Java 21 in menu 45 to change to Eclipse Temurin."
+
+  if java_unstable_source_remove "/etc/apt"; then
+    echo -e "$(timestamp) [openHABian] ${msg//\\n/ }"
+    if [[ -n $INTERACTIVE ]] && command -v whiptail &> /dev/null; then
+      whiptail --title "Debian unstable package source removed" --msgbox "$msg" 14 80
+    fi
+  fi
+  homegear_key_update "/etc/apt" "/usr/share/keyrings"
+  return 0
+}
+
 ## Update given git repo and switch to specfied branch / tag
 ##
 ##    update_git_repo(String path, String branch)
@@ -535,6 +632,8 @@ select_blkdev() {
   fi
   declare -a array=()
   while read -r id foo{,} size foo{,,}; do
+    # never offer the device the running system is on (e.g. when booting from USB)
+    if blkdev_holds_system "/dev/${id}" > /dev/null; then continue; fi
     array+=("$id"     "$size" )
   done < <(lsblk -i | tr -d '`\\|' | grep -E "${1}" | tr -d '\\-')
 
@@ -546,6 +645,30 @@ select_blkdev() {
     # shellcheck disable=SC2034
     retval="$(whiptail --title "$2" --cancel-button Cancel --ok-button Select --menu "\\n${3}" "${count}" 76 0 "${array[@]}" 3>&1 1>&2 2>&3)"
   fi
+}
+
+## Check if a block device (a disk or partition) holds the running system,
+## i.e. if it is or contains the device mounted as /, /boot/firmware or /boot.
+## Prints the mountpoint found.
+## Valid arguments: block device path such as /dev/sda or /dev/sda2
+##
+##    blkdev_holds_system(String device)
+##
+blkdev_holds_system() {
+  local devices
+  local mnt
+  local majMin
+
+  # MAJ:MIN of the device and all its partitions; compare numbers, not names, as / can show as /dev/root
+  if ! devices="$(lsblk -nro MAJ:MIN "$1" 2> /dev/null)" || [[ -z $devices ]]; then return 1; fi
+  for mnt in / /boot/firmware /boot; do
+    majMin="$(findmnt -nro MAJ:MIN --mountpoint "$mnt" 2> /dev/null)" || continue
+    if [[ -n $majMin ]] && grep -qxF "$majMin" <<< "$devices"; then
+      echo "$mnt"
+      return 0
+    fi
+  done
+  return 1
 }
 
 ## install bind9-dnsutils package if available (currently only in sid and focal)

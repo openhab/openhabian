@@ -46,7 +46,7 @@ clean_config_userpw() {
 }
 
 ## Update requested version of Java in '$configFile'.
-## Valid arguments: "11", "17"
+## Valid arguments: "17", "21", "25", "Temurin17", "Temurin21"
 ##
 ##    update_config_java(String type)
 ##

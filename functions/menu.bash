@@ -221,11 +221,11 @@ show_main_menu() {
     "42 | Remote Console"                 "Bind the openHAB SSH console to all external interfaces" \
     "43 | Clean cache"                    "Clean the cache for openHAB" \
     "44 | Nginx Proxy"                    "Setup reverse and forward web proxy" \
-    "45 | OpenJDK 17"                     "Setup OpenJDK 17 as Java provider (default for OH v4 and older)" \
-    "   | OpenJDK 21"                     "Setup OpenJDK 21 as Java provider (default)" \
-    "   | Temurin 17"                     "Setup Temurin 17 as Java provider (fallback for OH v4 and older)" \
+    "45 | OpenJDK 21"                     "Setup OpenJDK 21 as Java provider (default)" \
     "   | Temurin 21"                     "Setup Temurin 21 as Java provider (fallback for OH v5)" \
-    "   | OpenJDK 11"                     "Setup OpenJDK 11 as Java provider (legacy)" \
+    "   | OpenJDK 25"                     "Setup OpenJDK 25 as Java provider (optional for OH v5.3 and newer)" \
+    "   | OpenJDK 17"                     "Setup OpenJDK 17 as Java provider (default for OH v4 and older)" \
+    "   | Temurin 17"                     "Setup Temurin 17 as Java provider (fallback for OH v4 and older)" \
     "46 | Install openhab-js"             "JS Scripting: Upgrade to latest version of JavaScript library (advanced)" \
     "   | Uninstall openhab-js"           "JS Scripting: Switch back to included version of JavaScript library" \
     "47 | Install openhab_rules_tools"    "JS Scripting: Manually install openhab_rules_tools (auto-installed)" \
@@ -243,11 +243,11 @@ show_main_menu() {
       42\ *) openhab_shell_interfaces;;
       43\ *) openhab_clean_cache;;
       44\ *) nginx_setup;;
-      *OpenJDK\ 17) update_config_java "17" && java_install "17";;
       *OpenJDK\ 21) update_config_java "21" && java_install "21";;
-      *Temurin\ 17) update_config_java "Temurin17" && java_install "Temurin17";;
       *Temurin\ 21) update_config_java "Temurin21" && java_install "Temurin21";;
-      *OpenJDK\ 11) update_config_java "11" && java_install "11";;
+      *OpenJDK\ 25) update_config_java "25" && java_install "25";;
+      *OpenJDK\ 17) update_config_java "17" && java_install "17";;
+      *Temurin\ 17) update_config_java "Temurin17" && java_install "Temurin17";;
       46\ *) jsscripting_npm_install "openhab";;
       *Uninstall\ openhab-js) jsscripting_npm_install "openhab" "uninstall";;
       47\ *) jsscripting_npm_install "openhab_rules_tools";;

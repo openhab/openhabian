@@ -32,6 +32,7 @@ system_upgrade() {
   fi
 
   export DEBIAN_FRONTEND=noninteractive
+  comitup_apt_source_update
   if ! apt-get clean --yes -o DPkg::Lock::Timeout="$APTTIMEOUT"; then echo "FAILED"; return 1; fi
   # bad packages may require interactive input despite of this setting so do not mask output (no cond_redirect)
   if ! apt-get upgrade --yes --allow-downgrades -o DPkg::Lock::Timeout="$APTTIMEOUT" -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold"; then echo "FAILED"; return 1; fi
@@ -52,7 +53,7 @@ basic_packages() {
   # removed pkg software-properties-common
   if cond_redirect apt-get -o DPkg::Lock::Timeout="$APTTIMEOUT" install --yes \
     acl arping apt-utils bash-completion bzip2 coreutils \
-    curl dirmngr git htop man-db mc multitail nano nmap lsb-release screen \
+    curl dirmngr ethtool git htop man-db mc multitail nano nmap lsb-release screen \
     telnet usbutils util-linux vfu vim wget whiptail xz-utils zip; \
   then echo "OK"; else echo "FAILED"; exit 1; fi
 }
@@ -80,6 +81,128 @@ needed_packages() {
   fi
 }
 
+## Get the timezone of the operating system.
+## This is the single source of truth for all timezone settings: openHAB's JVM
+## uses it as long as no -Duser.timezone is set in /etc/default/openhab, and
+## the timezone in openhabian.conf only mirrors it.
+##
+##    system_timezone()
+##
+system_timezone() {
+  local tz=""
+  local localtime="${OPENHABIAN_LOCALTIME:-/etc/localtime}"   # can be changed for testing
+
+  # /etc/localtime is what Java uses. Read it first: timedatectl may report a
+  # stale value when it was changed by other means such as dpkg-reconfigure tzdata.
+  if [[ -L $localtime ]]; then
+    tz="$(readlink -f "$localtime")"
+    if [[ $tz == */zoneinfo/* ]]; then tz="${tz#*/zoneinfo/}"; else tz=""; fi
+  fi
+  if [[ -z $tz ]]; then tz="$(timedatectl show --property=Timezone --value 2> /dev/null)"; fi
+  if [[ -z $tz ]]; then tz="$(cat /etc/timezone 2> /dev/null)"; fi
+  echo "${tz:-UTC}"
+}
+
+## Remove all -Duser.timezone options from EXTRA_JAVA_OPTS so openHAB's JVM
+## uses the timezone of the operating system. Comment lines are left alone.
+## Returns 0 if an option was removed, 1 if there was none.
+##
+##    openhab_java_timezone_cleanup(String file)
+##
+openhab_java_timezone_cleanup() {
+  local file="${1:-/etc/default/openhab}"
+
+  if ! grep -qE '^[[:space:]]*EXTRA_JAVA_OPTS=.*-Duser\.timezone=' "$file" 2> /dev/null; then return 1; fi
+  sed -ri -e '/^[[:space:]]*EXTRA_JAVA_OPTS=/{s/[[:space:]]*-Duser\.timezone=[^[:space:]"'"'"']*//g; s/=(["'"'"'])[[:space:]]+/=\1/}' "$file"
+}
+
+## Get the timezone set in openHAB's regional settings, empty if none.
+##
+##    openhab_ui_timezone(String file)
+##
+openhab_ui_timezone() {
+  local file="${1:-${OPENHAB_USERDATA:-/var/lib/openhab}/config/org/openhab/i18n.config}"
+
+  # the file may have CRLF line endings
+  sed -n 's|^timezone="\([^"]*\)"[[:space:]]*$|\1|p' "$file" 2> /dev/null | head -1
+}
+
+## Set the timezone parameter in openhabian.conf (and the running shell) to the
+## given value, if it differs. Returns 0 if the file was changed.
+##
+##    openhabian_conf_timezone_update(String timezone, String file)
+##
+openhabian_conf_timezone_update() {
+  local tz="$1"
+  local file="${2:-/etc/openhabian.conf}"
+
+  if ! [[ -f $file ]] || grep -qFx "timezone=${tz}" "$file"; then return 1; fi
+  if grep -qE '^#?timezone=' "$file"; then
+    sed -ri -e "s|^#?timezone=.*$|timezone=${tz}|" "$file"
+  else
+    echo "timezone=${tz}" >> "$file"
+  fi
+  timezone="$tz"
+}
+
+## Restart openHAB if it is running so it picks up a timezone change.
+## Interactively ask first, else restart right away.
+##
+##    openhab_timezone_restart(String reason)
+##
+openhab_timezone_restart() {
+  if ! systemctl is-active --quiet openhab.service 2> /dev/null; then return 0; fi
+  if [[ -n $INTERACTIVE ]]; then
+    if ! whiptail --title "openHAB restart needed" --yes-button "Restart" --no-button "Later" --yesno "${1}\\n\\nopenHAB only applies the timezone at startup. Restart openHAB now?" 12 80; then
+      echo "$(timestamp) [openHABian] openHAB restart needed to apply the timezone, skipped by user."
+      return 0
+    fi
+  fi
+  echo -n "$(timestamp) [openHABian] Restarting openHAB to apply the timezone... "
+  if cond_redirect systemctl restart openhab.service; then echo "OK"; else echo "FAILED"; return 1; fi
+}
+
+## Make all timezone settings follow the operating system timezone:
+## keep /etc/timezone and openhabian.conf in sync, remove -Duser.timezone from
+## /etc/default/openhab, warn if openHAB's regional settings use another
+## timezone and restart openHAB if needed.
+## Pass "changed" if the system timezone was just changed.
+##
+##    timezone_consistency_check(String changed)
+##
+timezone_consistency_check() {
+  local tz
+  local uiTz
+  local restartReason=""
+  local uiText
+
+  tz="$(system_timezone)"
+  if [[ -f /etc/timezone ]] && [[ "$(cat /etc/timezone)" != "$tz" ]]; then
+    echo "$tz" > /etc/timezone
+  fi
+  if openhabian_conf_timezone_update "$tz"; then
+    echo "$(timestamp) [openHABian] Updated timezone in /etc/openhabian.conf to the system timezone ${tz}."
+  fi
+  if [[ $1 == "changed" ]] && openhab_is_installed; then
+    restartReason="The system timezone was changed to ${tz}."
+  fi
+  if openhab_java_timezone_cleanup "/etc/default/openhab"; then
+    echo "$(timestamp) [openHABian] Removed -Duser.timezone from /etc/default/openhab, openHAB now uses the system timezone ${tz}."
+    restartReason="openHABian removed the -Duser.timezone setting from /etc/default/openhab. openHAB now uses the system timezone ${tz}."
+  fi
+  if [[ -n $restartReason ]]; then openhab_timezone_restart "$restartReason"; fi
+
+  uiTz="$(openhab_ui_timezone "${OPENHAB_USERDATA:-/var/lib/openhab}/config/org/openhab/i18n.config")"
+  if [[ -n $uiTz ]] && [[ $uiTz != "$tz" ]]; then
+    uiText="openHAB's regional settings use the timezone ${uiTz}, but the system timezone is ${tz}.\\n\\nRules and schedules may run at unexpected times. In the openHAB UI, go to Settings -> Regional Settings and set the timezone to ${tz} or leave it empty. To use another timezone, change the system timezone in menu option 33."
+    echo -e "$(timestamp) [openHABian] WARNING: ${uiText//\\n/ }"
+    if [[ -n $INTERACTIVE ]]; then
+      whiptail --title "Timezone mismatch" --msgbox "$uiText" 14 80
+    fi
+  fi
+  return 0
+}
+
 ## Function for setting the timezone of the current system.
 ##
 ##   The timezone setting will default to the users choice on an INTERACTIVE setup,
@@ -88,19 +211,19 @@ needed_packages() {
 ##   As a last resort, it will default to using the IP geolocation of the user to
 ## determine the current timezone.
 ##
+##   Afterwards the system timezone is the single source of truth, see
+## timezone_consistency_check().
+##
 ##    timezone_setting()
 ##
 timezone_setting() {
+  local before
+
+  before="$(system_timezone)"
   # shellcheck source=/etc/openhabian.conf disable=SC2154
   if [[ -n $INTERACTIVE ]]; then
     echo -n "$(timestamp) [openHABian] Setting timezone based on user choice... "
-    if dpkg-reconfigure tzdata; then echo "OK ($(cat /etc/timezone))"; else echo "FAILED"; return 1; fi
-      echo -n "$(timestamp) [openHABian] Setting openHAB timezone... "
-
-      # tz sources order: 1) /etc/openhabian.conf  2) /etc/timezone  3) default UTC
-      tz=$(cat /etc/timezone 2>/dev/null); timezone=${timezone:=$tz}
-      if cond_redirect sed -ri "s|^(EXTRA_JAVA_OPTS.*?)(interning=true)?\"|\1\2 -Duser.timezone=${timezone:-UTC}\"|g" /etc/default/openhab; then echo "OK"; else echo "FAILED"; return 1; fi
-
+    if dpkg-reconfigure tzdata; then echo "OK ($(system_timezone))"; else echo "FAILED"; return 1; fi
   elif [[ -n $timezone ]]; then
     echo -n "$(timestamp) [openHABian] Setting timezone based on openhabian.conf... "
     if ! running_in_docker && ! running_on_github; then
@@ -108,6 +231,7 @@ timezone_setting() {
       echo "$timezone" > /etc/timezone
     else
       echo "SKIPPED"
+      return 0
     fi
   else
     echo "$(timestamp) [openHABian] Beginning setup of timezone based on IP geolocation... OK"
@@ -117,7 +241,13 @@ timezone_setting() {
     fi
     echo -n "$(timestamp) [openHABian] Setting timezone based on IP geolocation... "
     if ! cond_redirect pip3 install --upgrade tzupdate; then echo "FAILED (update tzupdate)"; return 1; fi
-    if cond_redirect tzupdate; then echo "OK ($(cat /etc/timezone))"; else echo "FAILED"; return 1; fi
+    if cond_redirect tzupdate; then echo "OK ($(system_timezone))"; else echo "FAILED"; return 1; fi
+  fi
+
+  if [[ "$(system_timezone)" != "$before" ]]; then
+    timezone_consistency_check "changed"
+  else
+    timezone_consistency_check
   fi
 }
 
@@ -425,6 +555,11 @@ misc_system_settings() {
       modprobe i2c_dev
       cond_redirect install -m 755 "${BASEDIR:-/opt/openhabian}"/includes/INA219.py /usr/local/bin/waveshare_ups
     fi
+  fi
+  # Energy Efficient Ethernet makes some links flap (e.g. RPi 5 with some switches), see #2172
+  if ! running_in_docker && [[ -d /etc/NetworkManager/dispatcher.d ]]; then
+    cond_echo "Disabling Energy Efficient Ethernet (EEE) on wired interfaces"
+    if ! cond_redirect install -m 755 "${BASEDIR:-/opt/openhabian}"/includes/generic/50-disable-eee /etc/NetworkManager/dispatcher.d/; then echo "FAILED (install EEE dispatcher)"; return 1; fi
   fi
   # A distinguishable apt User-Agent
   cond_echo "Setting a distinguishable apt User-Agent"
