@@ -43,6 +43,16 @@ RUN printf '%s\n' '[Unit]' 'Description=CI stub for networking.service' \
         > /etc/systemd/system/ci-networking.service && \
     systemctl enable ci-networking.service
 
+# On a host, systemd makes / recursively shared at boot, but not in a container.
+# Without it the zram overlays do not propagate into the /srv bind mounts
+# (see #2060), so do it like on a real system, before any mount unit runs.
+RUN printf '%s\n' '[Unit]' 'Description=CI: make / recursively shared like systemd on a host' \
+        'DefaultDependencies=no' 'Before=local-fs-pre.target' '' '[Service]' \
+        'Type=oneshot' 'RemainAfterExit=yes' 'ExecStart=/bin/mount --make-rshared /' '' \
+        '[Install]' 'WantedBy=local-fs-pre.target' \
+        > /etc/systemd/system/ci-rshared.service && \
+    systemctl enable ci-rshared.service
+
 RUN systemctl set-default multi-user.target
 
 CMD ["/lib/systemd/systemd"]
