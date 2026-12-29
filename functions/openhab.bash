@@ -138,38 +138,49 @@ openhab_setup() {
   fi
 }
 
-## Get a setting of the openHAB console (Karaf ssh, e.g. sshHost or sshPort):
-## the value in runtime.cfg if there is one, else the one in
-## org.apache.karaf.shell.cfg, else the given default.
+## Settings of the openHAB console (Karaf ssh) belong in runtime.cfg: openHAB
+## keeps it on upgrades, while userdata/etc/org.apache.karaf.shell.cfg is a
+## system file that gets replaced (see openhab/openhab-distro#533).
+## karaf_console_bind() is the one place to change them.
+
+## Paths of runtime.cfg and org.apache.karaf.shell.cfg
 ##
-##    karaf_shell_get(String key, String default, String runtimeCfg, String shellCfg)
+##    karaf_runtime_cfg()
+##    karaf_shell_cfg()
+##
+karaf_runtime_cfg() { echo "${OPENHAB_CONF:-/etc/openhab}/services/runtime.cfg"; }
+karaf_shell_cfg() { echo "${OPENHAB_USERDATA:-/var/lib/openhab}/etc/org.apache.karaf.shell.cfg"; }
+
+## Get a console setting (e.g. sshHost, sshPort): the value in runtime.cfg if
+## there is one, else the one in org.apache.karaf.shell.cfg, else the default.
+##
+##    karaf_shell_get(String key, String default)
 ##
 karaf_shell_get() {
   local key="$1"
   local value
 
-  value="$(sed -nr "s/^[[:space:]]*org\.apache\.karaf\.shell:${key}[[:space:]]*=[[:space:]]*([^[:space:]]*).*$/\1/p" "$3" 2> /dev/null | tail -1)"
+  value="$(sed -nr "s/^[[:space:]]*org\.apache\.karaf\.shell:${key}[[:space:]]*=[[:space:]]*([^[:space:]]*).*$/\1/p" "$(karaf_runtime_cfg)" 2> /dev/null | tail -1)"
   if [[ -z $value ]]; then
-    value="$(sed -nr "s/^[[:space:]]*${key}[[:space:]]*=[[:space:]]*([^[:space:]]*).*$/\1/p" "$4" 2> /dev/null | tail -1)"
+    value="$(sed -nr "s/^[[:space:]]*${key}[[:space:]]*=[[:space:]]*([^[:space:]]*).*$/\1/p" "$(karaf_shell_cfg)" 2> /dev/null | tail -1)"
   fi
   echo "${value:-$2}"
 }
 
-## Set a setting of the openHAB console (Karaf ssh) in runtime.cfg as
-## org.apache.karaf.shell:<key> = <value>. openHAB keeps runtime.cfg on upgrades,
-## while userdata/etc/org.apache.karaf.shell.cfg is a system file that gets
-## replaced (see openhab/openhab-distro#533).
+## Write a console setting to runtime.cfg as org.apache.karaf.shell:<key> = <value>.
 ## Replaces an active setting, else a commented example, else adds the line
 ## after the other console settings or at the end.
+## Use karaf_console_bind() instead of calling this directly.
 ##
-##    karaf_shell_set(String key, String value, String runtimeCfg)
+##    karaf_shell_set(String key, String value)
 ##
 karaf_shell_set() {
   local key="$1"
   local line="org.apache.karaf.shell:${1} = ${2}"
-  local runtimeCfg="$3"
+  local runtimeCfg
   local last
 
+  runtimeCfg="$(karaf_runtime_cfg)"
   if ! [[ -f $runtimeCfg ]]; then return 1; fi
   if grep -qE "^[[:space:]]*org\.apache\.karaf\.shell:${key}[[:space:]]*=" "$runtimeCfg"; then
     sed -ri -e "s|^[[:space:]]*org\.apache\.karaf\.shell:${key}[[:space:]]*=.*$|${line}|" "$runtimeCfg"
@@ -182,24 +193,32 @@ karaf_shell_set() {
   fi
 }
 
-## Move the console bind address and port that an older openHABian set in
-## org.apache.karaf.shell.cfg to runtime.cfg, so they survive openHAB upgrades.
-## Only done if the bind address differs from Karaf's default and runtime.cfg
-## has none yet. Returns 0 if they were moved.
+## Make the openHAB console listen on the given address(es), comma separated,
+## and keep its current port (default 8101). Both are written to runtime.cfg.
 ##
-##    karaf_shell_migrate(String runtimeCfg, String shellCfg)
+##    karaf_console_bind(String host)
 ##
-karaf_shell_migrate() {
-  local runtimeCfg="$1"
-  local shellCfg="$2"
-  local host
+karaf_console_bind() {
   local port
 
-  if ! [[ -f $runtimeCfg ]] || grep -qE '^[[:space:]]*org\.apache\.karaf\.shell:sshHost[[:space:]]*=' "$runtimeCfg"; then return 1; fi
-  host="$(karaf_shell_get sshHost 127.0.0.1 "$runtimeCfg" "$shellCfg")"
+  port="$(karaf_shell_get sshPort 8101)"
+  karaf_shell_set sshHost "$1" && karaf_shell_set sshPort "$port"
+}
+
+## Move the console bind address and port that an older openHABian set in
+## org.apache.karaf.shell.cfg to runtime.cfg, so they survive openHAB upgrades.
+## Only done if the address differs from Karaf's default 127.0.0.1 and
+## runtime.cfg has none yet. Returns 0 if they were moved.
+##
+##    karaf_shell_migrate()
+##
+karaf_shell_migrate() {
+  local host
+
+  if ! [[ -f "$(karaf_runtime_cfg)" ]] || grep -qE '^[[:space:]]*org\.apache\.karaf\.shell:sshHost[[:space:]]*=' "$(karaf_runtime_cfg)"; then return 1; fi
+  host="$(karaf_shell_get sshHost 127.0.0.1)"
   if [[ $host == "127.0.0.1" ]]; then return 1; fi
-  port="$(karaf_shell_get sshPort 8101 "$runtimeCfg" "$shellCfg")"
-  karaf_shell_set sshHost "$host" "$runtimeCfg" && karaf_shell_set sshPort "$port" "$runtimeCfg"
+  karaf_console_bind "$host"
 }
 
 ## Function that binds openHAB console to interfaces making it available over the network
@@ -211,10 +230,7 @@ openhab_shell_interfaces() {
   local sshPass
   local sshPass1="habopen"
   local sshPass2
-  local sshPort
   local successText
-  local runtimeCfg="${OPENHAB_CONF:-/etc/openhab}/services/runtime.cfg"
-  local shellCfg="${OPENHAB_USERDATA:-/var/lib/openhab}/etc/org.apache.karaf.shell.cfg"
 
   introText="\\nThe openHAB remote console is a powerful tool for every openHAB user. For details see https://www.openhab.org/docs/administration/console.html\\n\\nThis menu option will make the console available on all interfaces of your system. Please provide a secure password for this connection. Blank input will get you the default password \"habopen\"."
   successText="The openHAB remote console was successfully activated on all interfaces and openHAB has been restarted. You can reach the console using\\n\\nssh openhab@$hostname -p 8101\\n\\nBe aware that the first connection attempt may take a few minutes or may result in a timeout due to key generation.\\nThe default password is \"habopen\"."
@@ -234,10 +250,7 @@ openhab_shell_interfaces() {
     sshPass="habopen"
   fi
 
-  # runtime.cfg, not org.apache.karaf.shell.cfg: that one is replaced on openHAB upgrades
-  sshPort="$(karaf_shell_get sshPort 8101 "$runtimeCfg" "$shellCfg")"
-  if ! karaf_shell_set sshHost "0.0.0.0" "$runtimeCfg"; then echo "FAILED (sshHost in runtime.cfg)"; fi
-  if ! karaf_shell_set sshPort "$sshPort" "$runtimeCfg"; then echo "FAILED (sshPort in runtime.cfg)"; fi
+  if ! karaf_console_bind "0.0.0.0"; then echo "FAILED (console settings in runtime.cfg)"; fi
   if cond_redirect sed -i -e 's|openhab = .*,|openhab = '"${sshPass}"',|g' /var/lib/openhab/etc/users.properties; then echo "OK"; else echo "FAILED (sshPass)"; fi
 
   if [[ -n $INTERACTIVE ]]; then
