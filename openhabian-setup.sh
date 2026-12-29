@@ -141,6 +141,9 @@ else
   whiptail_check
   load_create_config
   timezone_consistency_check
+  if openhab_is_installed && karaf_ssh_host_migrate "${OPENHAB_CONF:-/etc/openhab}/services/runtime.cfg" "${OPENHAB_USERDATA:-/var/lib/openhab}/etc/org.apache.karaf.shell.cfg"; then
+    echo "$(timestamp) [openHABian] Moved the openHAB console bind address (sshHost) to runtime.cfg so it is kept on openHAB upgrades."
+  fi
   openhabian_console_check
   openhabian_update_check
   zram_autoupdate
