@@ -4,7 +4,10 @@
 # and a zram capable host kernel ('modprobe zram' on the host first), e.g.:
 #
 #   docker run --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
-#       -v /dev:/dev --tmpfs /run --tmpfs /run/lock -d <image>
+#       -v /dev:/dev --tmpfs /run --tmpfs /run/lock \
+#       -v /var/log -v /var/lib/openhab -v /var/lib/influxdb -d <image>
+# The volumes put the zram targets on a file system zram-config can mirror,
+# it has no mkfs for the container's overlay root file system.
 
 FROM debian:trixie
 
