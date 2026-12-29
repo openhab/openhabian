@@ -242,9 +242,10 @@ setup_tailscale() {
   tailscaleIP=$(ip a show tailscale0 | awk '/inet / { print substr($2,1,length($2)-3)}')
   # make the openHAB console reachable over the VPN, set in runtime.cfg as
   # org.apache.karaf.shell.cfg is replaced on openHAB upgrades
-  sshHost="$(karaf_ssh_host_get "$runtimeCfg" "$shellCfg")"
+  sshHost="$(karaf_shell_get sshHost 127.0.0.1 "$runtimeCfg" "$shellCfg")"
   if [[ -n $tailscaleIP ]] && [[ $sshHost != "0.0.0.0" ]] && [[ ",${sshHost}," != *",${tailscaleIP},"* ]]; then
-    karaf_ssh_host_set "${sshHost},${tailscaleIP}" "$runtimeCfg"
+    karaf_shell_set sshHost "${sshHost},${tailscaleIP}" "$runtimeCfg"
+    karaf_shell_set sshPort "$(karaf_shell_get sshPort 8101 "$runtimeCfg" "$shellCfg")" "$runtimeCfg"
   fi
   if cond_redirect sed -i -e 's|^preauthkey=.*$|preauthkey=xxxxxxxx|g' /etc/openhabian.conf; then echo "OK"; else echo "FAILED (remove tailscale pre-auth key)"; exit 1; fi
 
