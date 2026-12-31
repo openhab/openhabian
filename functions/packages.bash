@@ -859,7 +859,7 @@ local installEndText="ESPHome Device Builder has been completely installed"
 local updateStartText="ESPHome Device Builder service detectet --> start update"
 local updateEndText="ESPHome Device Builder has been completely updated"
 local uninstallStartText="Start uninstalling the ESPHome Device Builder"
-local uninstallEndText="ESPHome Device Builder has been completely uninstalled"
+local uninstallEndText="ESPHome Device Builder has been completely uninstalled\nThe config files are still available: $esphomeConfigDir"
 local errorText="An Error occured!\nFor Details please have a look at the shell messages".
 local portText="Access the webinterface at http://${ip}:${port}"
 local majorUpdateText_path="##################### Major update detected #####################\nThe ESPHome Device Builder configuration path has changed\n--> $esphomeConfigDir\n--> the configuration files are no longer included\n    in the openHABian backup function!\n\n############# Caution: Manual intervention required #############\n1. remove  ESPHome Device Builder manually via opeHABian\n2. move your config files (*.yaml) manually \n   from $esphomeConfigDir_old \n   to $esphomeConfigDir\n3. install ESPHome Device Builder manually via openHABian"
@@ -874,20 +874,20 @@ if [ "$setupMode" = "install" ]; then
     echo "$(timestamp) [openHABian] The option installation / update was selected"
     echo "$(timestamp) [openHABian] Checking if the minimum required python version is available..."
     if ! apt-get update -qq; then
-        echo "$(timestamp) [openHABian] ${COL_RED} Error: Updating the newest package list was not successful... ${COL_DEF}"
+        echo -e "$(timestamp) [openHABian] ${COL_RED} Error: Updating the newest package list was not successful... ${COL_DEF}"
         return 1
     fi
     # get candidate version and remove Debian suffixes
     available_python_version="$(apt-cache policy python3 | awk '/Candidate:/ {print $2}' | sed 's/[^0-9.].*//')"
     if [ -z "$available_python_version" ]; then
-        echo "$(timestamp) [openHABian] ${COL_RED} Python release candidate was not found ${COL_DEF}"
+        echo -e "$(timestamp) [openHABian] ${COL_RED} Python release candidate was not found ${COL_DEF}"
         return 1
     fi
     # Check if minimum Python version is available for the system
     if ! [ "$(printf "%s\n%s" "$min_python_version" "$available_python_version" | sort -V | head -n1)" = "$min_python_version" ]; then
-        echo "$(timestamp) [openHABian] ${COL_RED} Error: The most recent available python version is older than the minimum required ($min_python_version). Please install it manually or upgrade your OS to an newer version. ${COL_DEF}"
+        echo -e "$(timestamp) [openHABian] ${COL_RED} Error: The most recent available python version is older than the minimum required ($min_python_version). Please install it manually or upgrade your OS to an newer version. ${COL_DEF}"
         if [[ -n $INTERACTIVE ]]; then
-            whiptail --title "$whiptailTitle" --msgbox "The most recent available python version is older than the minimum required  ($min_python_version).\nPlease install it manually or upgrade your OS to an newer version." 8 69
+            whiptail --title "$whiptailTitle" --msgbox "The most recent available python version is older than the minimum required ($min_python_version).\nPlease install it manually or upgrade your OS to an newer version." 10 70
         fi
         return 1
     else
@@ -921,7 +921,7 @@ if [ "$setupMode" = "install" ]; then
         else
             # no yaml files — safe to remove the legacy folder
             if ! rm -rf "$esphomeConfigDir_old"; then
-                echo "$(timestamp) [openHABian] ${COL_RED}Error: Failed to remove legacy folder $esphomeConfigDir_old${COL_DEF}"
+                echo -e "$(timestamp) [openHABian] ${COL_RED}Error: Failed to remove legacy folder $esphomeConfigDir_old${COL_DEF}"
                 return 1
             fi
         fi
@@ -930,7 +930,7 @@ elif  [ "$setupMode" = "remove" ]; then
     echo "$(timestamp) [openHABian] The option remove selected"
 
 else
-    echo "$(timestamp) [openHABian] ${COL_RED}An unknown parameter was sent by menu.bash${COL_DEF}"
+    echo -e "$(timestamp) [openHABian] ${COL_RED}An unknown parameter was sent by menu.bash${COL_DEF}"
     return 1
 fi
 
@@ -970,14 +970,14 @@ case "$setupMode" in
         fi
         echo "$(timestamp) [openHABian] Setting up a virtual environment ($esphomeDir/venv) and install ESPHome Device Builder"
         if ! python3 -m venv "$esphomeDir/venv"; then
-            echo "$(timestamp) [openHABian] ${COL_RED}Error: Failed to create a Python virtual environment ($esphomeDir).${COL_DEF}"
+            echo -e "$(timestamp) [openHABian] ${COL_RED}Error: Failed to create a Python virtual environment ($esphomeDir).${COL_DEF}"
             return 1
         fi
         echo "$(timestamp) [openHABian] Activating the virtual environment."
         # the following shellcheck is neccesary because of error SC1091
         # shellcheck source=/dev/null
         if ! source "$esphomeDir/venv/bin/activate"; then
-            echo "$(timestamp) [openHABian] ${COL_RED}Error: Failed to activate the Python virtual environment.${COL_DEF}"
+            echo -e "$(timestamp) [openHABian] ${COL_RED}Error: Failed to activate the Python virtual environment.${COL_DEF}"
             return 1
         fi
         echo "$(timestamp) [openHABian] installing ESPHome Device Builder. This could take a few minutes!"
@@ -1034,7 +1034,7 @@ case "$setupMode" in
         # the following shellcheck is neccesary because of error SC1091
         # shellcheck source=/dev/null
         if ! source "$esphomeDir/venv/bin/activate"; then
-            echo "$(timestamp) [openHABian] ${COL_RED}Error: Failed to activate the Python virtual environment.${COL_DEF}"
+            echo -e "$(timestamp) [openHABian] ${COL_RED}Error: Failed to activate the Python virtual environment.${COL_DEF}"
             return 1
         fi
         echo "$(timestamp) [openHABian] updating ESPHome Device Builder..."
@@ -1056,12 +1056,12 @@ case "$setupMode" in
         if systemctl is-active --quiet esphome-device-builder.service; then
             echo "$(timestamp) [openHABian] Stopping the ESPHome Device Builder service."
             if ! SILENT=1 cond_redirect systemctl stop esphome-device-builder.service; then
-                echo "$(timestamp) [openHABian] ${COL_RED}Error: Failed to stop ESPHome Device Builder service.${COL_DEF}"
+                echo -e"$(timestamp) [openHABian] ${COL_RED}Error: Failed to stop ESPHome Device Builder service.${COL_DEF}"
                 return 1
             fi
             echo "$(timestamp) [openHABian] Disabling the ESPHome Device Builder service."
             if ! SILENT=1 cond_redirect systemctl disable esphome-device-builder.service; then
-                echo "$(timestamp) [openHABian] ${COL_RED}Error: Failed to disable ESPHome Device Builder service.${COL_DEF}"
+                echo -e "$(timestamp) [openHABian] ${COL_RED}Error: Failed to disable ESPHome Device Builder service.${COL_DEF}"
                 return 1
             fi
         fi
@@ -1088,7 +1088,7 @@ case "$setupMode" in
         echo "$(timestamp) [openHABian] ESPHome Device Builder config files are still available: $esphomeConfigDir"
         echo -e "$(timestamp) [openHABian] ${COL_GREEN}ESPHome Device Builder uninstallation complete!${COL_DEF}"
         if [[ -n $INTERACTIVE ]]; then
-            whiptail --title "$whiptailTitle" --msgbox "$uninstallEndText" 8 60
+            whiptail --title "$whiptailTitle" --msgbox "$uninstallEndText" 10 60
         fi
         ;;
     esac
