@@ -8,6 +8,22 @@ teardown_file() {
   systemctl kill zram-config.service || true
 }
 
+# zram-config mounts its overlays with the source name overlay<n>. Only these count:
+# the root file system of a Docker container is an overlay, too (source "overlay").
+is_zram_overlay() {
+  awk -v t="$1" '$2 == t && $3 == "overlay" && $1 ~ /^overlay[0-9]+$/ {f=1} END {exit !f}' /proc/mounts
+}
+
+# Show why zram-config failed, its own log is not part of the test output
+zram_diagnostics() {
+  {
+    echo "# --- /etc/ztab"; grep -v '^#' /etc/ztab | sed 's/^/# /'
+    echo "# --- zram-config log"; tail -n 40 /usr/local/share/zram-config/log/zram-config.log 2> /dev/null | sed 's/^/# /'
+    echo "# --- journal"; journalctl -u zram-config.service --no-pager -n 40 2> /dev/null | sed 's/^/# /'
+    echo "# --- file systems of the targets"; df -T /var/log /var/lib/openhab /var/lib/influxdb 2> /dev/null | sed 's/^/# /'
+  } >&3
+}
+
 check_zram_mounts() {
   local FILE=/etc/ztab
 
@@ -28,13 +44,13 @@ check_zram_mounts() {
         TYPE=$1
         TARGET=$5
         if [ "$TYPE" == "swap" ]; then
-          if [ "$(swapon | grep -q zram)" ]; then
+          if ! swapon --noheadings --show=NAME | grep -q zram; then
             echo "# $(basename $0) error: swap not on zram." >&3
             return 1
           fi
         else
-          if [ "$(df $5 | awk '/overlay/ { print $1 }' | tr -d '0-9')" != "overlay" ]; then
-            echo "# $(basename $0) error: overlay for ${TARGET} not found." >&3
+          if ! is_zram_overlay "$TARGET"; then
+            echo "# $(basename $0) error: zram overlay for ${TARGET} not found." >&3
             return 1
           fi
         fi
@@ -63,13 +79,13 @@ check_zram_removal() {
         TYPE=$1
         TARGET=$5
         if [ "$TYPE" == "swap" ]; then
-          if ! [ "$(swapon | grep -q zram)" ]; then
+          if swapon --noheadings --show=NAME | grep -q zram; then
             echo "# $(basename $0) error: swap still on zram." >&3
             return 1
           fi
         else
-          if [ "$(df $5 | awk '/overlay/ { print $1 }' | tr -d '0-9')" == "overlay" ]; then
-            echo "# $(basename $0) error: ${TARGET} still on overlay." >&3
+          if is_zram_overlay "$TARGET"; then
+            echo "# $(basename $0) error: ${TARGET} still on a zram overlay." >&3
             return 1
           fi
         fi
@@ -209,7 +225,7 @@ check_zram_removal() {
   echo -e "# ${COL_CYAN}$(timestamp) [openHABian] zram setup test starting...${COL_DEF}" >&3
   if ! zram_is_installed; then
     run init_zram_mounts "install" 3>&-
-    if [ "$status" -ne 0 ]; then echo "$output" >&3; fi
+    if [ "$status" -ne 0 ]; then echo "$output" >&3; zram_diagnostics; fi
     [ "$status" -eq 0 ]
   fi
   if ! grep -qs "/var/lib/openhab/persistence" /etc/ztab; then
@@ -217,16 +233,19 @@ check_zram_removal() {
     # to be able to test overlay propagation into the /srv bind mounts
     printf 'dir\tzstd\t\t150M\t\t350M\t\t/var/lib/openhab/persistence\t/persistence.bind\n' >> /etc/ztab
     run systemctl restart zram-config.service
+    if [ "$status" -ne 0 ]; then zram_diagnostics; fi
     [ "$status" -eq 0 ]
   fi
   run check_zram_mounts
-  if [ "$status" -ne 0 ]; then echo "$output" >&3; fi
+  if [ "$status" -ne 0 ]; then echo "$output" >&3; zram_diagnostics; fi
   [ "$status" -eq 0 ]
   echo -e "# ${COL_GREEN}$(timestamp) [openHABian] Availability of zram mounts verified.${COL_DEF}" >&3
 
   # the zram overlay mounts must propagate into the /srv bind mounts so that
   # Samba shares show live data instead of the stale lower directory (#2060)
-  [ "$(stat -f -c %T /srv/openhab-userdata/persistence)" = "overlayfs" ]
+  run is_zram_overlay /srv/openhab-userdata/persistence
+  if [ "$status" -ne 0 ]; then echo "# zram overlay not propagated into /srv/openhab-userdata/persistence: $(grep persistence /proc/mounts)" >&3; fi
+  [ "$status" -eq 0 ]
   echo -e "# ${COL_GREEN}$(timestamp) [openHABian] Propagation of zram overlay into /srv bind mounts verified.${COL_DEF}" >&3
 }
 
@@ -255,7 +274,9 @@ check_zram_removal() {
   echo -e "# ${COL_GREEN}$(timestamp) [openHABian] No ordering cycle on zram-config.service after boot verified.${COL_DEF}" >&3
 
   if grep -qs "/var/lib/openhab/persistence" /etc/ztab; then
-    [ "$(stat -f -c %T /srv/openhab-userdata/persistence)" = "overlayfs" ]
+    run is_zram_overlay /srv/openhab-userdata/persistence
+    if [ "$status" -ne 0 ]; then echo "# zram overlay not propagated into /srv/openhab-userdata/persistence after boot: $(grep persistence /proc/mounts)" >&3; fi
+    [ "$status" -eq 0 ]
     echo -e "# ${COL_GREEN}$(timestamp) [openHABian] Propagation of zram overlay into /srv bind mounts after boot verified.${COL_DEF}" >&3
   fi
 }
