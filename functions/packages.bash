@@ -885,9 +885,9 @@ if [ "$setupMode" = "install" ]; then
     fi
     # Check if minimum Python version is available for the system
     if ! [ "$(printf "%s\n%s" "$min_python_version" "$available_python_version" | sort -V | head -n1)" = "$min_python_version" ]; then
-        echo -e "$(timestamp) [openHABian] ${COL_RED} Error: The most recent available python version is older than the minimum required ($min_python_version). Please install it manually or upgrade your OS to an newer version. ${COL_DEF}"
+        echo -e "$(timestamp) [openHABian] ${COL_RED}Error: The most recent available python version is older than the minimum required ($min_python_version).\nPlease upgrade your OS to an newer version and run install script again. ${COL_DEF}"
         if [[ -n $INTERACTIVE ]]; then
-            whiptail --title "$whiptailTitle" --msgbox "The most recent available python version is older than the minimum required ($min_python_version).\nPlease install it manually or upgrade your OS to an newer version." 10 70
+            whiptail --title "$whiptailTitle" --msgbox "The most recent available python version is older than the minimum required ($min_python_version).\nPlease upgrade your OS to an newer version and run the install script again." 10 70
         fi
         return 1
     else
@@ -1081,7 +1081,7 @@ case "$setupMode" in
             return 1
         fi
         if [ -d "$esphomeConfigDir" ] && \
-           ! find "$esphomeConfigDir" -mindepth 1 -maxdepth 1 ! \( -type f \( -name "*.yaml" -o -name "*.yml" \) \) -exec rm -rf -- {} +; then
+           ! find "$esphomeConfigDir" -mindepth 1 -maxdepth 1 \( -name ".esphome" -o -name ".gitignore" \) -exec rm -rf -- {} +; then
             echo -e "$(timestamp) [openHABian] ${COL_RED}Error: Failed to remove all unneccesary files an folder: $esphomeConfigDir...${COL_DEF}"
             return 1
         fi
