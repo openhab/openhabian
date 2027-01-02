@@ -1082,7 +1082,7 @@ case "$setupMode" in
         fi
         if [ -d "$esphomeConfigDir" ] && \
            ! find "$esphomeConfigDir" -mindepth 1 -maxdepth 1 \( -name ".esphome" -o -name ".gitignore" \) -exec rm -rf -- {} +; then
-            echo -e "$(timestamp) [openHABian] ${COL_RED}Error: Failed to remove all unneccesary files an folder: $esphomeConfigDir...${COL_DEF}"
+            echo -e "$(timestamp) [openHABian] ${COL_RED}Error: Failed to remove all unneccesary files and folders: $esphomeConfigDir...${COL_DEF}"
             return 1
         fi
         echo "$(timestamp) [openHABian] ESPHome Device Builder config files are still available: $esphomeConfigDir"
