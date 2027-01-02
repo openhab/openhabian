@@ -885,7 +885,7 @@ if [ "$setupMode" = "install" ]; then
     fi
     # Check if minimum Python version is available for the system
     if ! [ "$(printf "%s\n%s" "$min_python_version" "$available_python_version" | sort -V | head -n1)" = "$min_python_version" ]; then
-        echo -e "$(timestamp) [openHABian] ${COL_RED}Error: The most recent available python version is older than the minimum required ($min_python_version).\nPlease upgrade your OS to an newer version and run install script again. ${COL_DEF}"
+        echo -e "$(timestamp) [openHABian] ${COL_RED}Error: The most recent available python version is older than the minimum required ($min_python_version).\nPlease upgrade your OS to a newer version and run install script again. ${COL_DEF}"
         if [[ -n $INTERACTIVE ]]; then
             whiptail --title "$whiptailTitle" --msgbox "The most recent available python version is older than the minimum required ($min_python_version).\nPlease upgrade your OS to a newer version and run the install script again." 10 70
         fi
